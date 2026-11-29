@@ -1,0 +1,5 @@
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#151918;color:#eee5d6;font:1rem system-ui,sans-serif}
+header{display:flex;align-items:center;gap:1.25rem;padding:.75rem 1rem;background:#27221b}
+#status{font-size:.9rem}
+#desktop{flex:1;min-height:0}

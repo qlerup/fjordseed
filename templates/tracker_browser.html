@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}"><title>NordicBytes-serverbrowser · FjordSeed</title>
+<link rel="stylesheet" href="{{ url_for('static',filename='tracker-browser.css') }}"></head>
+<body><header><strong>NordicBytes-serverbrowser</strong><span id="status" role="status">Forbinder …</span></header>
+<main id="desktop" aria-label="NordicBytes på FjordSeed-serveren"></main>
+<script type="module" src="{{ url_for('static',filename='tracker-browser.js') }}"></script></body></html>

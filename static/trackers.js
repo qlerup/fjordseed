@@ -72,9 +72,9 @@ function trackerCard(tracker,manage=false){
  if(manage && tracker.seed_browser_enabled){
   const access=node('div','tracker-browser-access');
   const link=node('a','text-link','Åbn NordicBytes-serverbrowser');
-  link.href='http://127.0.0.1:49763/vnc.html?autoconnect=true&resize=scale';
+  link.href='/tracker-browser';
   link.target='_blank';link.rel='noopener noreferrer';
-  access.append(link,node('p','muted small','Åbn den private SSH-forbindelse på denne computer først. Log derefter ind på NordicBytes i serverbrowseren for at kontrollere seedtiden.'));
+  access.append(link,node('p','muted small','Log ind på NordicBytes på FjordSeed-serveren. Serveren kontrollerer seedtiden, også når din computer er slukket.'));
   card.append(access);
  }
  if(tracker.status==='error')card.append(node('p','error small',tracker.error));
