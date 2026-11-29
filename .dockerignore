@@ -22,6 +22,7 @@
 !torrent_port.py
 !trackers.py
 !tracker_providers.py
+!tracker_warnings.py
 !benefits.py
 !covers.py
 !torrent_meta.py

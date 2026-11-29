@@ -52,7 +52,7 @@ COPY seed_potential.py ./
 COPY rss_history.py ./
 COPY rss_budget.py ./
 COPY tracker_credit.py ./
-COPY tracker_providers.py ./
+COPY tracker_providers.py tracker_warnings.py ./
 COPY tracker_history.py ./
 COPY storage_release.py ./
 COPY move_progress.py ./

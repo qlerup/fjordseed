@@ -43,12 +43,22 @@ function trackerDetails(tracker,exclude=[]){
  const content=document.createDocumentFragment();
  if(tracker.stats){
   const stats=node('div','tracker-stats');
-  for(const [label,field,format] of [['UPLOAD','uploaded',trackerBytes],['DOWNLOAD','downloaded',trackerBytes],['RATIO','ratio',trackerNumber],['BUFFER','buffer',trackerBytes],['SEEDING','seeding',trackerNumber],['DOWNLOADER','leeching',trackerNumber],['SHARDS','seedbonus',trackerNumber],['HIT-AND-RUNS','hit_and_runs',trackerNumber],['ADVARSLER','warnings',trackerNumber],['SEEDING-STØRRELSE','seeding_size',trackerBytes],['UPLOADS','total_uploads',trackerNumber]]){
+  for(const [label,field,format] of [['UPLOAD','uploaded',trackerBytes],['DOWNLOAD','downloaded',trackerBytes],['RATIO','ratio',trackerNumber],['BUFFER','buffer',trackerBytes],['SEEDING','seeding',trackerNumber],['DOWNLOADER','leeching',trackerNumber],['SHARDS','seedbonus',trackerNumber],[tracker.provider==='nordicbytes'?'AKTIVE HIT-AND-RUNS':'HIT-AND-RUNS','hit_and_runs',trackerNumber],['ADVARSLER','warnings',trackerNumber],['SEEDING-STØRRELSE','seeding_size',trackerBytes],['UPLOADS','total_uploads',trackerNumber]]){
    if(exclude.includes(field))continue;
    const item=node('div');item.append(node('span','',label),node('strong','',format(tracker.stats[field])));stats.append(item);
   }
+  if(tracker.provider==='nordicbytes'){
+   const item=node('div');
+   item.append(node('span','','PREWARNINGS · 24 TIMER'),node('strong','',tracker.prewarning_error||!Array.isArray(tracker.prewarnings)?'—':String(tracker.prewarnings.length)));
+   stats.append(item);
+  }
   content.append(stats);
   for(const event of tracker.events||[]){const end=new Date(event.ends_at);content.append(node('p','tracker-event',event.title+(Number.isNaN(end.getTime())?'':' · Slutter '+end.toLocaleString('da-DK',{dateStyle:'short',timeStyle:'short'}))));}
+ }
+ if(tracker.prewarning_error)content.append(node('p','error small',tracker.prewarning_error));
+ for(const warning of tracker.prewarnings||[]){
+  const when=new Date(warning.created_at*1000).toLocaleString('da-DK',{dateStyle:'short',timeStyle:'short'});
+  content.append(node('p','tracker-event','Forvarsel modtaget '+when+' · '+warning.filename));
  }
  if(tracker.updated_at)content.append(node('p','muted small',(tracker.status==='ok'?'Opdateret ':'Senest hentede tal fra ')+new Date(tracker.updated_at*1000).toLocaleString('da-DK',{dateStyle:'short',timeStyle:'short'})));
  return content;

@@ -24,7 +24,9 @@ class TrackerError(ValueError):
 
 
 class Trackers:
-    def __init__(self, root):
+    def __init__(self, root, hub=None):
+        from tracker_warnings import TrackerWarnings
+        self.prewarnings = TrackerWarnings(root, hub)
         self.path = root / 'trackers.json'
         self.history = TrackerHistory(root / 'tracker-history.sqlite3')
         self.lock = threading.RLock()
@@ -83,6 +85,7 @@ class Trackers:
             if changed:
                 self.cache.pop(entry['id'], None)
                 self.history.clear(entry['id'])
+                self.prewarnings.clear(entry['id'])
             self.wake.set()
         return entry['id']
 
@@ -94,11 +97,12 @@ class Trackers:
             atomic(self.path, json.dumps([entry for entry in entries if entry['id'] != ident]))
             self.cache.pop(ident, None)
             self.history.clear(ident)
+            self.prewarnings.clear(ident)
 
     @staticmethod
     def read_json(entry, url, params=None):
         provider = PROVIDERS.get(entry.get('provider'))
-        if not provider or url not in (provider['url'], provider['torrents_url']):
+        if not provider or url not in [provider[key] for key in ('url','torrents_url','notifications_url') if key in provider]:
             raise TrackerError('API-adressen passer ikke til den valgte tracker.')
         with requests.Session() as client:
             client.trust_env = False
@@ -132,6 +136,9 @@ class Trackers:
         if not isinstance(warnings,dict):
             warnings = {}
         stats['warnings'] = sum(v for k,v in warnings.items() if k in ('hnr','manual') and type(v) is int and v >= 0)
+        if entry['provider'] == 'nordicbytes':
+            hnr = warnings.get('hnr')
+            stats['hit_and_runs'] = hnr if type(hnr) is int and hnr >= 0 else None
         events = data.get('events', {})
         events = events.get('global', []) if isinstance(events,dict) else []
         return {'username':str(data.get('username',''))[:80], 'stats':stats,
@@ -151,9 +158,19 @@ class Trackers:
                 # Never expose remote response bodies, headers or exception URLs.
                 result = {'status':'error', 'error':str(exc) if isinstance(exc,TrackerError)
                           else 'Trackeren er ikke tilgængelig. Prøver igen automatisk.'}
+            if entry['provider'] == 'nordicbytes':
+                try:
+                    warnings, cursor = self.prewarnings.fetch(entry, self.read_json)
+                    with self.lock:
+                        if entry in self.entries():
+                            self.prewarnings.store(entry['id'], warnings, cursor)
+                    result['prewarning_error'] = None
+                except Exception:
+                    result['prewarning_error'] = 'NordicBytes-forvarsler kunne ikke hentes. Prøver igen ved næste opdatering.'
             with self.lock:
                 if entry not in self.entries():
                     continue
+                result['prewarnings'] = self.prewarnings.recent(entry['id'])
                 self.cache[entry['id']] = {**self.cache.get(entry['id'], {}), **result}
                 if result['status']=='ok':
                     stats=result.get('stats',{})
@@ -162,6 +179,8 @@ class Trackers:
                             'credited_uploaded':stats.get('uploaded'),'credited_downloaded':stats.get('downloaded')},result['updated_at'])
                     except (OSError,ValueError,sqlite3.Error):
                         logging.getLogger(__name__).exception('Could not save tracker chart history')
+
+        self.prewarnings.deliver()
 
     def run(self, stop):
         while not stop.is_set():

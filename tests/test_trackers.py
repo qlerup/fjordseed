@@ -37,6 +37,7 @@ def test_invalid_tracker_is_rejected(tmp_path,data):
 
 def test_cached_stats_outage_key_change_and_removal_race(tmp_path):
     trackers=Trackers(tmp_path)
+    trackers.read_json=Mock(return_value={'data':{'current_page':1,'last_page':1,'data':[]}})
     ident=trackers.save(CONFIG)
     trackers.fetch=Mock(return_value={'username':'fixture','stats':ACCOUNT['stats'],'events':[]})
     trackers.refresh()
@@ -68,6 +69,7 @@ def test_fetch_uses_fixed_host_header_no_redirect_and_allowlist(tmp_path,monkeyp
     monkeypatch.setattr('trackers.requests.Session',Mock(return_value=client))
     result=Trackers.fetch(CONFIG)
     assert result['stats']['warnings']==3
+    assert result['stats']['hit_and_runs']==1
     assert 'api_key' not in result
     assert client.get.call_args.args[0]=='https://nordicbytes.org/api/user'
     assert client.get.call_args.kwargs['allow_redirects'] is False
@@ -93,6 +95,7 @@ def test_api_auth_csrf_and_no_key_echo(tmp_path):
     assert response.status_code==200 and KEY not in response.text
     ident=response.json['id']
     app.extensions['trackers'].fetch=Mock(return_value={'stats':ACCOUNT['stats'],'username':'fixture','events':[]})
+    app.extensions['trackers'].read_json=Mock(return_value={'data':{'current_page':1,'last_page':1,'data':[]}})
     app.extensions['trackers'].refresh()
     public=client.get('/api/trackers')
     assert public.json['trackers'][0]['stats']['ratio']==2
