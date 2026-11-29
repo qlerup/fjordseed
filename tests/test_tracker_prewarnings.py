@@ -4,6 +4,17 @@ from unittest.mock import Mock
 from tracker_warnings import TrackerWarnings
 
 
+def test_worker_finds_active_seeder_added_since_last_snapshot(monkeypatch):
+    import qbit_rpc
+    ident='b'*40
+    prefs={'current_network_interface':'tun0','upnp':False}
+    active={'hash':'a'*40,'infohash_v1':ident.upper(),'state':'stalledUP'}
+    responses={'app/preferences':prefs,'torrents/info':[active]}
+    monkeypatch.setattr(qbit_rpc,'call',lambda path:Mock(json=lambda:responses[path]))
+    result=qbit_rpc.execute('add',{'magnet':'magnet:?xt=urn:btih:'+ident,'only_if_missing':True})
+    assert result == {'ok':True,'already_present':True}
+
+
 def test_recovery_adds_once_and_waits_for_active_seed_time(tmp_path, monkeypatch):
     import json
     import time
@@ -19,7 +30,9 @@ def test_recovery_adds_once_and_waits_for_active_seed_time(tmp_path, monkeypatch
     entry = {'id':'a'}
     warnings.recover(entry,read,runtime)
     warnings.recover(entry,read,runtime)
-    runtime.rpc.assert_called_once_with('add',dict(torrent='verified torrent',ratio_action='automatic',ratio_limit=1))
+    warnings.store('a',[('a','another-notice','Episode',created+1)],'another-notice')
+    TrackerWarnings(tmp_path,None).recover(entry,read,runtime)
+    runtime.rpc.assert_called_once_with('add',dict(torrent='verified torrent',ratio_action='automatic',ratio_limit=1,only_if_missing=True))
     payload.assert_called_once_with(entry,'link',ident)
     assert json.loads(warnings.holds.read_text()) == [ident]
     assert warnings.recent('a')  # Still open after the old 24-hour display window.

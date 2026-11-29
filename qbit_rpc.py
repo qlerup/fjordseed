@@ -372,6 +372,11 @@ def execute(action, data):
         policy = share_policy(data, manual=True)
         from torrent_meta import magnet_meta, torrent_meta
         meta=magnet_meta(data['magnet']) if data.get('magnet') else torrent_meta(base64.b64decode(data['torrent'],validate=True))
+        if data.get('only_if_missing') is True:
+            hashes = set(meta['hashes'])
+            for current in call('torrents/info').json():
+                if any(str(current.get(key,'')).lower() in hashes for key in ('hash','infohash_v1','infohash_v2')):
+                    return {'ok':True,'already_present':True}
         from download_storage import prepare
         options = {'savepath':prepare(meta['hashes'],name=meta.get('name',''),convert=convert), 'autoTMM':'false', 'stopped':'false', 'forceStart':'false',
                    'ratioLimit':initial_managed_ratio(meta['hashes'],seed_ratio(policy['ratio_limit']),ratio_only=policy['ratio_action']=='delete_ratio',adaptive=policy['ratio_action']=='automatic',stop_on_complete=policy['ratio_action']=='stop_keep',seed_minutes=policy.get('seed_minutes')),

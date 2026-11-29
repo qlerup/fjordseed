@@ -166,9 +166,15 @@ class TrackerWarnings:
         if row is None:
             if warning['submitted']:
                 return
+            pending = db.execute('''SELECT 1 FROM recovery WHERE hash=? AND submitted=1
+                                    AND added IS NULL AND resolved=0 LIMIT 1''', (ident,)).fetchone()
+            if pending:
+                return
             payload = self.torrent_payload(entry,link,ident)
-            runtime.rpc('add',dict(torrent=payload,ratio_action='automatic',ratio_limit=1))
+            result = runtime.rpc('add',dict(torrent=payload,ratio_action='automatic',ratio_limit=1,only_if_missing=True))
             live[ident] = {'state':'pending'}
+            if result.get('already_present') is True:
+                return
         else:
             added,seconds = row.get('added_on'),row.get('seeding_time')
             if type(added) not in (int,float) or added<=0 or type(seconds) not in (int,float) or seconds<0:
