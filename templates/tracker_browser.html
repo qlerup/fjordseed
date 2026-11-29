@@ -3,5 +3,15 @@
 <meta name="csrf" content="{{ csrf }}"><title>NordicBytes-serverbrowser · FjordSeed</title>
 <link rel="stylesheet" href="{{ url_for('static',filename='tracker-browser.css') }}"></head>
 <body><header><strong>NordicBytes-serverbrowser</strong><span id="status" role="status">Forbinder …</span></header>
+<details{% if error %} open{% endif %}><summary>NordicBytes-login · {{ 'Automatisk' if automatic else 'Manuelt' }}</summary>
+<form method="post" action="{{ url_for('change_browser_login') }}">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p>FjordSeed logger ud, når du gemmer, og bruger derefter dit login ved hvert seedtjek. Efter tjekket logger den ud igen.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<label>NordicBytes-brugernavn <input name="username" autocomplete="off" maxlength="255" required></label>
+<label>Adgangskode <input name="password" type="password" autocomplete="new-password" maxlength="1024" required></label>
+<button>Gem automatisk login</button>
+{% if automatic %}<button name="action" value="remove" formnovalidate>Fjern gemt login</button>{% endif %}
+</form></details>
 <main id="desktop" aria-label="NordicBytes på FjordSeed-serveren"></main>
 <script type="module" src="{{ url_for('static',filename='tracker-browser.js') }}"></script></body></html>

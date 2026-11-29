@@ -1,14 +1,17 @@
 """Authenticated access to the fixed NordicBytes desktop over FjordSeed's own origin."""
 import io
+import json
 import re
 import secrets
 import select
 import tarfile
 import threading
 import time
+from pathlib import Path
+from nordic_login import browser_lock, credential_path, run_with_login, save
 from functools import lru_cache
 
-from flask import abort, render_template, request, session, Response
+from flask import abort, render_template, request, session, Response, redirect, url_for
 
 
 BROWSER = 'fjordseed-nordicbytes-browser'
@@ -81,7 +84,34 @@ def register(app, state, runtime, hub):
     @app.get('/tracker-browser')
     def tracker_browser():
         authorize()
-        return render_template('tracker_browser.html', csrf=session['csrf'])
+        return browser_page()
+
+    def browser_page(error=None):
+        return render_template('tracker_browser.html', csrf=session['csrf'], error=error,
+                               automatic=credential_path(state.root).exists())
+
+    @app.post('/tracker-browser/login')
+    def change_browser_login():
+        authorize()
+        with browser_lock:
+            if request.form.get('action') == 'remove':
+                credential_path(state.root).unlink(missing_ok=True)
+            else:
+                username = request.form.get('username', '').strip()
+                password = request.form.get('password', '')
+                if not (0 < len(username) <= 255 and 0 < len(password) <= 1024):
+                    return browser_page('Udfyld både brugernavn og adgangskode.'), 400
+                try:
+                    browser = runtime.client.containers.get(BROWSER)
+                    script = Path(__file__).with_name('nordic_browser.py').read_text()
+                    result = run_with_login(browser, ['python3', '-c', script, 'validate'],
+                                            json.dumps([username, password]).encode())
+                    if result.exit_code or result.output.strip() != b'confirmed':
+                        raise ValueError()
+                except Exception:
+                    return browser_page('Kunne ikke bekræfte login og log ud på NordicBytes. Tjek loginoplysningerne og eventuel totrinsbekræftelse.'), 503
+                save(state.root, username, password)
+        return redirect(url_for('tracker_browser'), code=303)
 
     @lru_cache(maxsize=180)
     def asset(path):

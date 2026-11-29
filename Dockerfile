@@ -53,7 +53,7 @@ COPY rss_history.py ./
 COPY rss_budget.py ./
 COPY tracker_credit.py ./
 COPY tracker_providers.py tracker_warnings.py ./
-COPY nordic_seed_check.py nordic_browser.py seed_browser_access.py ./
+COPY nordic_seed_check.py nordic_browser.py nordic_login.py seed_browser_access.py ./
 COPY tracker_history.py ./
 COPY storage_release.py ./
 COPY move_progress.py ./

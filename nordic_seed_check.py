@@ -101,6 +101,8 @@ def check_one(runtime, trackers, data):
         return False
     browser = runtime.client.containers.get('fjordseed-nordicbytes-browser')
     script = Path(__file__).with_name('nordic_browser.py').read_text(encoding='utf-8')
-    response = browser.exec_run(['python3','-c',script,username,str(match['torrent_id']),match['title'],
-                                 json.dumps(data['goals'])])
+    from nordic_login import browser_lock, run_check
+    with browser_lock:
+        response = run_check(browser, ['python3','-c',script,username,str(match['torrent_id']),match['title'],
+                                 json.dumps(data['goals'])], trackers.path.parent)
     return response.exit_code == 0 and response.output.strip() == b'confirmed'

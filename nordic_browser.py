@@ -34,7 +34,7 @@ def meets_goals(card, goals):
     return False
 
 
-def inspect(username, ident, title, goals):
+def browser_session():
     sessions = [slot['session']['sessionId'] for node in driver('/status')['nodes']
                 for slot in node['slots'] if slot.get('session')]
     if not sessions:
@@ -43,7 +43,10 @@ def inspect(username, ident, title, goals):
         sessions = [session['sessionId']]
     if len(sessions) != 1:
         return False
-    session = '/session/'+sessions[0]
+    return '/session/'+sessions[0]
+
+
+def inspect(session, username, ident, title, goals):
     profile = '/u/'+quote(username, safe='')
     page = 'https://nordicbytes.org'+profile+'/torrents'
     if driver(session+'/url').split('?')[0] == 'https://nordicbytes.org/login':
@@ -81,5 +84,70 @@ def inspect(username, ident, title, goals):
     return False
 
 
+ORIGIN = 'https://nordicbytes.org'
+
+
+def submit(session, action, credentials=None):
+    return driver(session+'/execute/sync', {'script': """
+        if (location.origin !== arguments[0]) return false;
+        const form = [...document.forms].find(f =>
+            f.action === arguments[0] + arguments[1] && f.method === 'post');
+        if (!form) return false;
+        if (arguments[2]) {
+            if (location.pathname !== '/login') return false;
+            form.elements.username.value = arguments[2][0];
+            form.elements.password.value = arguments[2][1];
+            if (form.elements.remember) form.elements.remember.checked = false;
+        }
+        HTMLFormElement.prototype.submit.call(form);
+        return true;
+    """, 'args':[ORIGIN, action, credentials]})
+
+
+def logout(session):
+    driver(session+'/url', {'url':ORIGIN+'/account/settings'})
+    if driver(session+'/url').split('?')[0] == ORIGIN+'/login':
+        return True
+    if not submit(session, '/logout'):
+        return False
+    for _ in range(20):
+        if driver(session+'/url').split('?')[0] != ORIGIN+'/account/settings':
+            break
+        time.sleep(0.25)
+    driver(session+'/url', {'url':ORIGIN+'/account/settings'})
+    return driver(session+'/url').split('?')[0] == ORIGIN+'/login'
+
+
+def perform(arguments):
+    session = browser_session()
+    if not session:
+        return False
+    validating = arguments[0] == 'validate' and len(arguments) == 2
+    if not validating:
+        username, ident, title, raw_goals = arguments[:4]
+        goals = json.loads(raw_goals)
+        if len(arguments) == 4:
+            return inspect(session, username, ident, title, goals)
+    from pathlib import Path
+    temporary = Path(arguments[-1])
+    credentials = json.loads(temporary.read_bytes())
+    temporary.unlink()
+    try:
+        if not logout(session) or not submit(session, '/login', credentials):
+            return False
+        for _ in range(20):
+            if driver(session+'/url').split('?')[0] != ORIGIN+'/login':
+                break
+            time.sleep(0.25)
+        if validating:
+            driver(session+'/url', {'url':ORIGIN+'/account/settings'})
+            approved = driver(session+'/url').split('?')[0] == ORIGIN+'/account/settings'
+        else:
+            approved = inspect(session, username, ident, title, goals)
+    finally:
+        signed_out = logout(session)
+    return signed_out and approved
+
+
 if __name__ == '__main__':
-    print('confirmed' if inspect(*sys.argv[1:4], json.loads(sys.argv[4])) else 'waiting')
+    print('confirmed' if perform(sys.argv[1:]) else 'waiting')

@@ -71,3 +71,20 @@ def test_negative_check_is_retried_after_half_an_hour(tmp_path, monkeypatch):
         result = json.loads((tmp_path/'rpc/nordic-seed-checks'/req.name).read_text())
         assert result['approved'] == (now == 2800)
     assert check.call_count == 2
+
+
+def test_managed_login_logs_out_after_scrape_failure(tmp_path, monkeypatch):
+    import nordic_browser as browser
+    import pytest
+    secret = tmp_path/'credentials'
+    secret.write_text('["test-user","test-only"]')
+    logout = Mock(return_value=True)
+    monkeypatch.setattr(browser, 'browser_session', lambda: '/session/test')
+    monkeypatch.setattr(browser, 'logout', logout)
+    monkeypatch.setattr(browser, 'submit', Mock(return_value=True))
+    monkeypatch.setattr(browser, 'driver', Mock(return_value=browser.ORIGIN+'/home'))
+    monkeypatch.setattr(browser, 'inspect', Mock(side_effect=RuntimeError()))
+    with pytest.raises(RuntimeError):
+        browser.perform(['user', '1', 'title', '{}', str(secret)])
+    assert logout.call_count == 2
+    assert not secret.exists()
