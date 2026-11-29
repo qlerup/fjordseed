@@ -49,7 +49,7 @@ function trackerDetails(tracker,exclude=[]){
   }
   if(tracker.provider==='nordicbytes'){
    const item=node('div');
-   item.append(node('span','','PREWARNINGS · 24 TIMER'),node('strong','',tracker.prewarning_error||!Array.isArray(tracker.prewarnings)?'—':String(tracker.prewarnings.length)));
+   item.append(node('span','','PREWARNINGS'),node('strong','',tracker.prewarning_error||!Array.isArray(tracker.prewarnings)?'—':String(tracker.prewarnings.length)));
    stats.append(item);
   }
   content.append(stats);

@@ -4,6 +4,52 @@ from unittest.mock import Mock
 from tracker_warnings import TrackerWarnings
 
 
+def test_recovery_adds_once_and_waits_for_active_seed_time(tmp_path, monkeypatch):
+    import json
+    import time
+    warnings = TrackerWarnings(tmp_path,None)
+    created = int(time.time()) - 3*86400
+    warnings.store('a',[('a','notice','Episode',created)],'notice')
+    ident = 'a'*40
+    read = Mock(return_value={'data':[{'attributes':{'name':'Episode','info_hash':ident,'download_link':'link'}}]})
+    payload = Mock(return_value='verified torrent')
+    monkeypatch.setattr(warnings,'torrent_payload',payload)
+    runtime = Mock()
+    runtime.status.return_value = {'torrents_available':True,'torrents':[]}
+    entry = {'id':'a'}
+    warnings.recover(entry,read,runtime)
+    warnings.recover(entry,read,runtime)
+    runtime.rpc.assert_called_once_with('add',dict(torrent='verified torrent',ratio_action='delete_time',seed_minutes=3000))
+    payload.assert_called_once_with(entry,'link',ident)
+    assert json.loads(warnings.holds.read_text()) == [ident]
+    assert warnings.recent('a')  # Still open after the old 24-hour display window.
+    row=dict(hash=ident,progress=1,added_on=created+1,seeding_time=48*3600-1)
+    runtime.status.return_value['torrents']=[row]
+    warnings.recover(entry,read,runtime)
+    assert warnings.recent('a')
+    row['seeding_time']+=1
+    warnings.recover(entry,read,runtime)
+    assert not warnings.recent('a') and json.loads(warnings.holds.read_text()) == []
+
+
+def test_recovery_reuses_existing_torrent_and_ignores_ambiguous_title(tmp_path):
+    warnings=TrackerWarnings(tmp_path,None)
+    warnings.store('a',[('a','notice','Episode',100)],'notice')
+    entry={'id':'a'}
+    attrs=lambda h:{'attributes':{'name':'Episode','info_hash':h*40,'download_link':'link'}}
+    read=Mock(return_value={'data':[attrs('a'),attrs('b')]})
+    runtime=Mock()
+    row=dict(hash='a'*40,state='stoppedUP',progress=1,seeding_time=999999,added_on=50)
+    runtime.status.return_value={'torrents_available':True,'torrents':[row]}
+    warnings.recover(entry,read,runtime)
+    runtime.rpc.assert_not_called()
+    read.return_value={'data':[attrs('a')]}
+    warnings.recover(entry,read,runtime)
+    warnings.recover(entry,read,runtime)
+    runtime.rpc.assert_called_once_with('start',{'hash':'a'*40})
+    assert warnings.recent('a')
+
+
 def test_pagination_and_restart_retry(tmp_path):
     hub = Mock(enabled=True)
     warnings = TrackerWarnings(tmp_path, hub)

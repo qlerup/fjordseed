@@ -24,9 +24,11 @@ class TrackerError(ValueError):
 
 
 class Trackers:
-    def __init__(self, root, hub=None):
+    def __init__(self, root, hub=None, runtime=None):
         from tracker_warnings import TrackerWarnings
         self.prewarnings = TrackerWarnings(root, hub)
+        self.runtime = runtime
+        self.recovery_lock = threading.Lock()
         self.path = root / 'trackers.json'
         self.history = TrackerHistory(root / 'tracker-history.sqlite3')
         self.lock = threading.RLock()
@@ -67,7 +69,7 @@ class Trackers:
         key = key.strip()
         if key and not re.fullmatch(r'[A-Za-z0-9_-]{16,512}', key):
             raise ValueError('API-nøglen har et ugyldigt format.')
-        with self.lock:
+        with self.recovery_lock, self.lock:
             entries = self.entries()
             existing = next((entry for entry in entries if entry['id'] == ident), None)
             if ident and existing is None:
@@ -90,7 +92,7 @@ class Trackers:
         return entry['id']
 
     def remove(self, ident):
-        with self.lock:
+        with self.recovery_lock, self.lock:
             entries = self.entries()
             if not any(entry['id'] == ident for entry in entries):
                 raise ValueError('Trackeren findes ikke længere.')
@@ -102,7 +104,8 @@ class Trackers:
     @staticmethod
     def read_json(entry, url, params=None):
         provider = PROVIDERS.get(entry.get('provider'))
-        if not provider or url not in [provider[key] for key in ('url','torrents_url','notifications_url') if key in provider]:
+        detail = entry.get('provider')=='nordicbytes' and re.fullmatch(r'https://nordicbytes\.org/api/torrents/[0-9]+',url)
+        if not provider or (not detail and url not in [provider[key] for key in ('url','torrents_url','notifications_url') if key in provider]):
             raise TrackerError('API-adressen passer ikke til den valgte tracker.')
         with requests.Session() as client:
             client.trust_env = False
@@ -167,6 +170,14 @@ class Trackers:
                     result['prewarning_error'] = None
                 except Exception:
                     result['prewarning_error'] = 'NordicBytes-forvarsler kunne ikke hentes. Prøver igen ved næste opdatering.'
+            if self.runtime and entry['provider']=='nordicbytes':
+                with self.recovery_lock:
+                    if entry not in self.entries():
+                        continue
+                    try:
+                        self.prewarnings.recover(entry,self.read_json,self.runtime)
+                    except Exception:
+                        logging.getLogger(__name__).warning('Prewarning recovery unavailable this refresh')
             with self.lock:
                 if entry not in self.entries():
                     continue

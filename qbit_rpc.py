@@ -109,7 +109,10 @@ def sync_share_limits(api=None):
         # Stop before publishing can start an asynchronous file move.
         from download_storage import read as storage_read, CONFIG as storage_config
         storage_records=storage_read(storage_config/'download-storage.json',{})
-        for row,credit in zip(rows,credits):
+        holds=set(storage_read(Path('/rpc/prewarning-holds.json'),[]))
+        eligible=[(row,credit) for row,credit in zip(rows,credits)
+                  if not any(row.get(key) in holds for key in ('hash','infohash_v1','infohash_v2'))]
+        for row,credit in eligible:
             converting=any(storage_records.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2'))
             if credit.get('stop_on_complete') and not converting:
                 finish_seeding(api,row,credit)
@@ -117,8 +120,9 @@ def sync_share_limits(api=None):
         storage_errors = publish_complete(api, rows)
         from library_conversion import reconcile as reconcile_library
         storage_errors += reconcile_library(api, rows)
-        for row,credit in zip(rows,credits):
+        for row in rows:
             apply_limits(api,row)
+        for row,credit in eligible:
             converting=any(storage_records.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2'))
             if (not credit.get('stop_on_complete') or converting) and finish_seeding(api,row,credit):
                 from download_storage import forget

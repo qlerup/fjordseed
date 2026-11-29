@@ -50,7 +50,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
     runtime = runtime_factory(state)
     stop = threading.Event()
     notifier = EventNotifier(state.root, hub, 'fjordseed')
-    trackers = Trackers(state.root, hub)
+    trackers = Trackers(state.root, hub, runtime)
     covers = Covers(state.root)
     trackers.benefits.publish_green()
     trackers.benefits.publish_accounting()
