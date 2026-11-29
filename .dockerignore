@@ -23,6 +23,8 @@
 !trackers.py
 !tracker_providers.py
 !tracker_warnings.py
+!nordic_seed_check.py
+!nordic_browser.py
 !benefits.py
 !covers.py
 !torrent_meta.py

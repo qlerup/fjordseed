@@ -842,6 +842,9 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
             stop.wait(3)
 
     if not testing:
+        from nordic_seed_check import run as check_nordic_seeding
+        threading.Thread(target=check_nordic_seeding, args=(state.root,runtime,trackers,stop),
+                         name='nordic-seed-checks', daemon=True).start()
         threading.Thread(target=runtime.run, args=(stop,), name='vpn-reconcile', daemon=True).start()
         threading.Thread(target=worker, name='seed-maintenance', daemon=True).start()
         threading.Thread(target=notifier.run, args=(stop,), daemon=True).start()

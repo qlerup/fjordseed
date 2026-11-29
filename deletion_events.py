@@ -54,6 +54,9 @@ def releasable_bytes(content):
 
 
 def delete_completed(api, row, credit, *, converted=False):
+    from nordic_seed_check import confirmed
+    if not confirmed(api, row):
+        return False
     from green_credit import real_ratio
     target = 1 if converted else credit['ratio_limit']
     from qbit_rpc import SEEDING_MINUTES
