@@ -59,8 +59,6 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
     app.extensions.update(state=state, runtime=runtime, stop=stop, hub=hub, trackers=trackers, rss=rss, covers=covers, event_notifier=notifier)
     from search_routes import register as register_search
     register_search(app, state, runtime)
-    from seed_browser_access import register as register_seed_browser
-    register_seed_browser(app, state, runtime, hub)
     failures, auth_lock = {}, threading.Lock()
     allowed_hosts = {'localhost','127.0.0.1'} | set(filter(None, os.environ.get('UI_ALLOWED_HOSTS','').split(',')))
 
@@ -844,9 +842,6 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
             stop.wait(3)
 
     if not testing:
-        from nordic_seed_check import run as check_nordic_seeding
-        threading.Thread(target=check_nordic_seeding, args=(state.root,runtime,trackers,stop),
-                         name='nordic-seed-checks', daemon=True).start()
         threading.Thread(target=runtime.run, args=(stop,), name='vpn-reconcile', daemon=True).start()
         threading.Thread(target=worker, name='seed-maintenance', daemon=True).start()
         threading.Thread(target=notifier.run, args=(stop,), daemon=True).start()

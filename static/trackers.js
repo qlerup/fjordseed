@@ -69,14 +69,6 @@ function trackerCard(tracker,manage=false){
  if(tracker.username)title.append(node('p','muted small',tracker.username));
  head.append(title,node('span','badge'+(tracker.status==='ok'?' ready':''),tracker.status==='ok'?'Forbundet':tracker.status==='error'?'Forbindelsesfejl':'Henter data'));
  card.append(head);
- if(manage && tracker.seed_browser_enabled){
-  const access=node('div','tracker-browser-access');
-  const link=node('a','text-link','Åbn NordicBytes-serverbrowser');
-  link.href='/tracker-browser';
-  link.target='_blank';link.rel='noopener noreferrer';
-  access.append(link,node('p','muted small','Log ind på NordicBytes på FjordSeed-serveren. Serveren kontrollerer seedtiden, også når din computer er slukket.'));
-  card.append(access);
- }
  if(tracker.status==='error')card.append(node('p','error small',tracker.error));
  card.append(trackerDetails(tracker));
  if(manage){
