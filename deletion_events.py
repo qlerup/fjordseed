@@ -55,8 +55,6 @@ def releasable_bytes(content):
 
 def delete_completed(api, row, credit, *, converted=False):
     from nordic_seed_check import confirmed
-    if not confirmed(api, row):
-        return False
     from green_credit import real_ratio
     target = 1 if converted else credit['ratio_limit']
     from qbit_rpc import SEEDING_MINUTES
@@ -64,6 +62,10 @@ def delete_completed(api, row, credit, *, converted=False):
     timed = credit.get('seed_minutes') if not converted else None
     if timed:
         hours = timed / 60
+    goals = {'ratio': None if timed else target,
+             'minutes': timed or (hours * 60 if converted or not credit.get('ratio_only') else None)}
+    if not confirmed(api, row, goals):
+        return False
     identity = str(row['hash']) + ':' + str(row.get('added_on', 0))
     event_id = 'deleted-' + hashlib.sha256(identity.encode()).hexdigest()
     path = directory() / (event_id + '.json')

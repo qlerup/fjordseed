@@ -19,7 +19,7 @@ def is_nordic(url):
     return any(host == domain or host.endswith('.' + domain) for domain in HOSTS)
 
 
-def confirmed(api, row):
+def confirmed(api, row, goals):
     from download_storage import CONFIG
     # Enrolled installations keep enforcing the check even during browser outages.
     if not (CONFIG / 'nordic-seed-check.enabled').exists():
@@ -43,15 +43,15 @@ def confirmed(api, row):
     queue.mkdir(parents=True, exist_ok=True)
     request = queue / (key + '.json')
     now = time.time()
-    if not request.exists() or now - request.stat().st_mtime > 120:
-        atomic(request, json.dumps({'hash':ident, 'name':row['name'], 'at':now}), mode=0o644)
+    previous = json.loads(request.read_text()) if request.exists() else {}
+    if previous.get('goals') != goals or now - request.stat().st_mtime > 120:
+        atomic(request, json.dumps({'hash':ident, 'name':row['name'], 'at':now, 'goals':goals}), mode=0o644)
         return False
     if now - request.stat().st_mtime > 30:
         request.touch()
     try:
         reply = json.loads((PROOFS / request.name).read_text())
-        asked = json.loads(request.read_text())['at']
-        return (reply['approved'] is True and reply['request_at'] == asked
+        return (reply['approved'] is True and reply.get('goals') == goals and reply['request_at'] == previous['at']
                 and 0 <= now - reply['at'] < 120)
     except (OSError, KeyError, ValueError, TypeError):
         return False
@@ -74,14 +74,15 @@ def run(root, runtime, trackers, stop):
                 result = answers / request.name
                 if result.exists():
                     previous = json.loads(result.read_text())
-                    if previous['request_at'] == data['at'] and 0 <= time.time()-previous['at'] < RETRY:
+                    if (previous['request_at'] == data['at'] and previous.get('goals') == data.get('goals')
+                            and 0 <= time.time()-previous['at'] < RETRY):
                         continue
                 try:
                     approved = check_one(runtime, trackers, data)
                 except Exception:
                     logging.getLogger(__name__).warning('NordicBytes seed check unavailable')
                     approved = False
-                atomic(result, json.dumps({'request_at':data['at'],
+                atomic(result, json.dumps({'request_at':data['at'], 'goals':data.get('goals'),
                        'approved':approved, 'at':time.time()}), mode=0o644)
             except (OSError, ValueError, KeyError, TypeError):
                 logging.getLogger(__name__).warning('Could not process a NordicBytes seed check')
@@ -100,5 +101,6 @@ def check_one(runtime, trackers, data):
         return False
     browser = runtime.client.containers.get('fjordseed-nordicbytes-browser')
     script = Path(__file__).with_name('nordic_browser.py').read_text(encoding='utf-8')
-    response = browser.exec_run(['python3','-c',script,username,str(match['torrent_id']),match['title']])
+    response = browser.exec_run(['python3','-c',script,username,str(match['torrent_id']),match['title'],
+                                 json.dumps(data['goals'])])
     return response.exit_code == 0 and response.output.strip() == b'confirmed'

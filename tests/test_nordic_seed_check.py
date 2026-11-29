@@ -21,7 +21,8 @@ def test_local_goal_never_deletes_before_fresh_confirmation(tmp_path, monkeypatc
     req, = (tmp_path/'nordic-seed-checks').glob('*.json')
     reply = checks.PROOFS/req.name
     def write(approved, stamp):
-        reply.write_text(json.dumps(dict(approved=approved, at=stamp, request_at=1000)))
+        reply.write_text(json.dumps(dict(approved=approved, at=stamp, request_at=1000,
+                                        goals=json.loads(req.read_text())['goals'])))
     write(False, 1000)
     assert not delete_completed(api, row, credit, converted=True)
     write(True, 800)
@@ -31,6 +32,23 @@ def test_local_goal_never_deletes_before_fresh_confirmation(tmp_path, monkeypatc
     assert delete_completed(api, row, credit)
     api.assert_called_once_with('torrents/delete', {'hashes': row['hash'],'deleteFiles':'true'})
     assert not delete_completed(api, dict(row, added_on=2), credit)
+    assert not delete_completed(api, row, dict(credit, ratio_only=True, ratio_limit=3))
+    assert json.loads(req.read_text())['goals'] == {'minutes':None,'ratio':3}
+    assert not delete_completed(api, row, dict(credit, seed_minutes=75))
+    assert json.loads(req.read_text())['goals'] == {'minutes':75,'ratio':None}
+
+
+def test_tracker_confirmation_respects_selected_goals():
+    from nordic_browser import meets_goals
+    card = dict(warned=False, ratio='1,25', durations=['Seedet 2d 3h i alt · Seeding'])
+    assert meets_goals(card, dict(minutes=None, ratio=1.25))
+    assert not meets_goals(card, dict(minutes=None, ratio=1.5))
+    assert meets_goals(card, dict(minutes=51*60, ratio=None))
+    assert not meets_goals(card, dict(minutes=52*60, ratio=None))
+    assert meets_goals(card, dict(minutes=52*60, ratio=1.25))
+    assert meets_goals(card, dict(minutes=51*60, ratio=2))
+    assert not meets_goals(dict(card,warned=True), dict(minutes=1,ratio=1))
+    assert not meets_goals(dict(card,ratio=None,durations=[]), dict(minutes=1,ratio=1))
 
 
 def test_negative_check_is_retried_after_half_an_hour(tmp_path, monkeypatch):

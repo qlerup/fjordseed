@@ -1,5 +1,7 @@
 """Read the operator's dedicated NordicBytes browser through its local WebDriver."""
 import json
+import math
+import re
 import sys
 import time
 from urllib.parse import quote
@@ -13,7 +15,26 @@ def driver(path, payload=None):
         return json.load(response)['value']
 
 
-def inspect(username, ident, title):
+def meets_goals(card, goals):
+    if card['warned']:
+        return False
+    def reached(value, target):
+        return (type(target) in (int, float) and math.isfinite(target) and target > 0
+                and value is not None and value >= target)
+    ratio = card['ratio']
+    if ratio and re.fullmatch(r'\d+(?:[.,]\d+)?', ratio):
+        if reached(float(ratio.replace(',', '.')), goals['ratio']):
+            return True
+    for label in card['durations']:
+        match = re.match(r'^(?:Seedet|Seeded) ((?:\d+[dhms]\s*)+) (?:i alt|in total|total)\b', label, re.I)
+        if match:
+            seconds = sum(int(n)*{'d':86400,'h':3600,'m':60,'s':1}[unit]
+                          for n,unit in re.findall(r'(\d+)([dhms])', match[1].lower()))
+            return reached(seconds / 60, goals['minutes'])
+    return False
+
+
+def inspect(username, ident, title, goals):
     sessions = [slot['session']['sessionId'] for node in driver('/status')['nodes']
                 for slot in node['slots'] if slot.get('session')]
     if not sessions:
@@ -47,18 +68,19 @@ def inspect(username, ident, title):
             if(cards.length!==1)return null;
             const card=cards[0];
             const labels=card.innerText.toUpperCase().split(/\\n/).map(t=>t.trim());
-            if(labels.some(t=>['IKKE OPFYLDT','FORVARSLET','PREWARNED','UNMET'].includes(t)))return false;
+            const warned=labels.some(t=>['IKKE OPFYLDT','UNMET','FORVARSLET','PREWARNED','HIT AND RUN','HIT-AND-RUN'].includes(t));
+            const fields=Array.from(card.querySelectorAll('dl dt')).filter(dt=>
+                ['rang','ratio'].includes(dt.textContent.trim().toLowerCase()));
+            const dd=fields.length===1?fields[0].nextElementSibling:null;
+            const ratio=dd?.tagName==='DD'?dd.textContent.trim():null;
             const durations=Array.from(card.querySelectorAll('[title],[aria-label]')).map(e=>
                (e.title||e.getAttribute('aria-label')||'').trim());
-            return durations.some(t=>{
-               const m=t.match(/^(?:Seedet|Seeded) (?:(\\d+)d\\s*)?(?:(\\d+)h)? (?:i alt|in total|total)\\b/i);
-               return m && Number(m[1]||0)*24+Number(m[2]||0)>=48;
-            });""", ident)
+            return {warned,ratio,durations};""", ident)
         if result is not None:
-            return result is True
+            return meets_goals(result, goals)
         time.sleep(0.5)
     return False
 
 
 if __name__ == '__main__':
-    print('confirmed' if inspect(*sys.argv[1:]) else 'waiting')
+    print('confirmed' if inspect(*sys.argv[1:4], json.loads(sys.argv[4])) else 'waiting')
