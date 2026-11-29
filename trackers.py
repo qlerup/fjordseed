@@ -51,6 +51,8 @@ class Trackers:
             return {'providers':[{'id':key,'name':value['name']} for key,value in PROVIDERS.items()],
                     'trackers':[{'id':entry['id'],'provider':entry['provider'],'name':entry['name'],
                                  'has_key':True, **self.cache.get(entry['id'], {'status':'pending'}),
+                                 'seed_browser_enabled':entry['provider']=='nordicbytes' and (
+                                     self.path.parent/'qbit/nordic-seed-check.enabled').is_file(),
                                  'badge_ready':self.badge_ready(entry['id'])}
                                 for entry in self.entries()]}
 
