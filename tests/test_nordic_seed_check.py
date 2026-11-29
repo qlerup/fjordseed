@@ -40,14 +40,19 @@ def test_local_goal_never_deletes_before_fresh_confirmation(tmp_path, monkeypatc
 
 def test_tracker_confirmation_respects_selected_goals():
     from nordic_browser import meets_goals
-    card = dict(warned=False, ratio='1,25', durations=['Seedet 2d 3h i alt · Seeding'])
+    card = dict(labels=[], ratio='1,25', durations=['Seedet 2d 3h i alt · Seeding'])
     assert meets_goals(card, dict(minutes=None, ratio=1.25))
     assert not meets_goals(card, dict(minutes=None, ratio=1.5))
     assert meets_goals(card, dict(minutes=51*60, ratio=None))
     assert not meets_goals(card, dict(minutes=52*60, ratio=None))
     assert meets_goals(card, dict(minutes=52*60, ratio=1.25))
     assert meets_goals(card, dict(minutes=51*60, ratio=2))
-    assert not meets_goals(dict(card,warned=True), dict(minutes=1,ratio=1))
+    for label in ('FORVARSLET','PREWARNED'):
+        marked = dict(card, labels=[label])
+        assert meets_goals(marked, dict(minutes=None,ratio=1))
+        assert meets_goals(marked, dict(minutes=3000,ratio=None))
+        assert not meets_goals(marked, dict(minutes=4000,ratio=2))
+        assert not meets_goals(dict(marked,labels=[label,'IKKE OPFYLDT']), dict(minutes=1,ratio=1))
     assert not meets_goals(dict(card,ratio=None,durations=[]), dict(minutes=1,ratio=1))
 
 

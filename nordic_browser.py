@@ -16,7 +16,7 @@ def driver(path, payload=None):
 
 
 def meets_goals(card, goals):
-    if card['warned']:
+    if any(label in ('IKKE OPFYLDT','UNMET','HIT AND RUN','HIT-AND-RUN') for label in card['labels']):
         return False
     def reached(value, target):
         return (type(target) in (int, float) and math.isfinite(target) and target > 0
@@ -68,14 +68,13 @@ def inspect(username, ident, title, goals):
             if(cards.length!==1)return null;
             const card=cards[0];
             const labels=card.innerText.toUpperCase().split(/\\n/).map(t=>t.trim());
-            const warned=labels.some(t=>['IKKE OPFYLDT','UNMET','FORVARSLET','PREWARNED','HIT AND RUN','HIT-AND-RUN'].includes(t));
             const fields=Array.from(card.querySelectorAll('dl dt')).filter(dt=>
                 ['rang','ratio'].includes(dt.textContent.trim().toLowerCase()));
             const dd=fields.length===1?fields[0].nextElementSibling:null;
             const ratio=dd?.tagName==='DD'?dd.textContent.trim():null;
             const durations=Array.from(card.querySelectorAll('[title],[aria-label]')).map(e=>
                (e.title||e.getAttribute('aria-label')||'').trim());
-            return {warned,ratio,durations};""", ident)
+            return {labels,ratio,durations};""", ident)
         if result is not None:
             return meets_goals(result, goals)
         time.sleep(0.5)
