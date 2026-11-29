@@ -19,7 +19,7 @@ def test_recovery_adds_once_and_waits_for_active_seed_time(tmp_path, monkeypatch
     entry = {'id':'a'}
     warnings.recover(entry,read,runtime)
     warnings.recover(entry,read,runtime)
-    runtime.rpc.assert_called_once_with('add',dict(torrent='verified torrent',ratio_action='delete_time',seed_minutes=3000))
+    runtime.rpc.assert_called_once_with('add',dict(torrent='verified torrent',ratio_action='automatic',ratio_limit=1))
     payload.assert_called_once_with(entry,'link',ident)
     assert json.loads(warnings.holds.read_text()) == [ident]
     assert warnings.recent('a')  # Still open after the old 24-hour display window.

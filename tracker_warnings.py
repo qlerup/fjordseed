@@ -167,7 +167,7 @@ class TrackerWarnings:
             if warning['submitted']:
                 return
             payload = self.torrent_payload(entry,link,ident)
-            runtime.rpc('add',dict(torrent=payload,ratio_action='delete_time',seed_minutes=3000))
+            runtime.rpc('add',dict(torrent=payload,ratio_action='automatic',ratio_limit=1))
             live[ident] = {'state':'pending'}
         else:
             added,seconds = row.get('added_on'),row.get('seeding_time')
