@@ -425,6 +425,8 @@ def moving_progress(row, entries):
                 path = Path(directory)/name
                 if path.is_symlink():
                     continue
+                if path == destination / PUBLISHING_MARKER:
+                    continue
                 count += 1
                 if count > 10000:
                     return unknown
@@ -432,6 +434,8 @@ def moving_progress(row, entries):
                 if not hasattr(info, 'st_blocks'):
                     return unknown  # File length alone may be preallocated.
                 allocated += min(info.st_size, info.st_blocks * 512)
+        if not allocated:
+            return unknown
         return {'move_progress': min(.99, allocated / row['size']), 'move_estimated': True}
     except OSError:
         return unknown
