@@ -1,0 +1,10 @@
+[Unit]
+Description=Check FjordSeed library folder choices
+
+[Timer]
+OnActiveSec=10s
+OnUnitInactiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

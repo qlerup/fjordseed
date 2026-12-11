@@ -500,10 +500,15 @@ function retainedValue(prefix){
  const select=$('#'+prefix+'-retained');
  return select.value==='/new'?$('#'+prefix+'-retained-name').value.trim():select.value;
 }
+function retainedPlexLibrary(prefix){
+ return $('#'+prefix+'-retained').value==='/new'?$('#'+prefix+'-plex-library').value:'';
+}
 function retainedFields(prefix,visible){
  const box=$('#'+prefix+'-retained-fields'),select=$('#'+prefix+'-retained'),input=$('#'+prefix+'-retained-name');
  box.hidden=!visible;select.disabled=!visible;select.required=visible;
  const creating=visible&&select.value==='/new';
+ const library=$('#'+prefix+'-plex-library');
+ library.closest('label').hidden=!creating;library.disabled=!creating;library.required=creating;
  input.closest('label').hidden=!creating;input.disabled=!creating;input.required=creating;
  select.onchange=()=>retainedFields(prefix,visible);
  if(!visible||!box.closest('dialog').open||select.dataset.loaded)return;
@@ -533,7 +538,7 @@ $('#ratio-action').onchange=()=>updateSeedingFields('ratio');
 updateSeedingFields('ratio');
 $('#ratio-dialog').addEventListener('cancel',e=>{if(window.TorrentBatch?.active?window.TorrentBatch.submitting:$('#ratio-save').disabled)e.preventDefault();});
 $('#ratio-back').onclick=()=>{$('#ratio-dialog').close();if(!window.TorrentBatch?.packaged)$('#add-dialog').showModal();};
-$('#ratio-form').onsubmit=async e=>{e.preventDefault();if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-save').disabled=false;$('#ratio-back').disabled=false;$('#ratio-dialog .close').disabled=false;}};
+$('#ratio-form').onsubmit=async e=>{e.preventDefault();if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('plex_library',retainedPlexLibrary('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-save').disabled=false;$('#ratio-back').disabled=false;$('#ratio-dialog .close').disabled=false;}};
 function openDeleteEditor(t,original=false){
  deleting=t;$('#delete-form').reset();$('#delete-name').textContent=t.name;
  $('#delete-choice').hidden=original;
@@ -574,6 +579,27 @@ function renderSortQueue(torrents,available){
   return item;
  }));
 }
+function sourceFolder(t){
+ if(t.seeder_state!=='library')return t.seeder_state;
+ return t.retained_folder?'folder/'+t.retained_folder:'root';
+}
+function updateSourceFolders(torrents){
+ const select=$('#flytning-folder');
+ const selected=select.value;
+ const names=new Set(torrents.map(t=>t.retained_folder).filter(Boolean));
+ if(selected.startsWith('folder/'))names.add(selected.slice(7));
+ names.delete('Movie');names.delete('Series');
+ const folders=[...names].sort((a,b)=>a.localeCompare(b,'da'));
+ const signature=JSON.stringify(folders);
+ if(select.dataset.folders!==signature){
+  select.querySelectorAll('[data-extra-folder]').forEach(option=>option.remove());
+  for(const name of folders){
+   const option=new Option(name,'folder/'+name);option.dataset.extraFolder='true';select.add(option);
+  }
+  select.value=selected;select.dataset.folders=signature;
+ }
+ return selected;
+}
 function renderSeeder(){
  const sorting=!$('#flytning-view').hidden;
  if(!sorting&&$('#seeder-view').hidden)return;
@@ -583,9 +609,11 @@ function renderSeeder(){
  if(sorting)renderSortQueue(torrents,available);
  const normalize=name=>name.toLocaleLowerCase('da').replace(/[._-]+/g,' ');
  const words=normalize($('#'+prefix+'-search').value).split(/\s+/).filter(Boolean);
- const matches=torrents.filter(t=>(!sorting||!t.sort_queue)&&words.every(word=>normalize(t.name).includes(word)));
+ const folder=sorting?updateSourceFolders(torrents):'';
+ const candidates=torrents.filter(t=>(!sorting||!t.sort_queue)&&(!folder||sourceFolder(t)===folder));
+ const matches=candidates.filter(t=>words.every(word=>normalize(t.name).includes(word)));
  const signature=JSON.stringify(matches.map(t=>[t.hash,t.name,t.size,t.seeder_state,t.retained_folder]));
- $('#'+prefix+'-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+torrents.length+' torrents';
+ $('#'+prefix+'-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!candidates.length&&folder?'Ingen torrents i den valgte mappe.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+candidates.length+' torrents';
  if(signature===list.dataset.signature)return;
  list.dataset.signature=signature;
  const focused=list.contains(document.activeElement)?document.activeElement.dataset.hash:null;
@@ -602,6 +630,7 @@ function renderSeeder(){
  }));
  if(focused)Array.from(list.querySelectorAll('button')).find(b=>b.dataset.hash===focused)?.focus({preventScroll:true});
 }
+$('#flytning-folder').onchange=renderSeeder;
 $('#flytning-search').oninput=renderSeeder;
 $('#seeder-search').oninput=renderSeeder;
 $('#flytning-list').onclick=$('#seeder-list').onclick=event=>{
@@ -622,7 +651,7 @@ $('#sort-form').onsubmit=async event=>{
  event.preventDefault();
  const button=$('#sort-save');button.disabled=true;
  try{
-  const result=await api('/api/torrents/'+event.currentTarget.dataset.hash+'/sort-retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({retained:retainedValue('sort')})});
+  const result=await api('/api/torrents/'+event.currentTarget.dataset.hash+'/sort-retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({retained:retainedValue('sort'),plex_library:retainedPlexLibrary('sort')})});
   $('#sort-dialog').close();toast(result.state==='sorted'?'Torrenten ligger allerede i mappen.':'Torrenten er føjet til flyttekøen.');await refresh();
  }catch(e){error('#sort-error',e);}finally{button.disabled=false;}
 };

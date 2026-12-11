@@ -337,7 +337,7 @@ def execute(action, data):
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
     if action == 'library-create-retained-folder':
         from download_storage import create_retained_folder
-        return create_retained_folder(data.get('name'))
+        return create_retained_folder(data.get('name'),data.get('plex_library',''))
     if action == 'library-retained-folders':
         from download_storage import retained_folders
         return retained_folders()
@@ -346,7 +346,7 @@ def execute(action, data):
         if not isinstance(data.get('retained'), str) or not data['retained']:
             raise ValueError('Vælg en mappe i Behold.')
         with CreditLedger().transaction() as ledger:
-            return move_to_seeder(call, data['hash'], retained=data['retained'], ledger_clock=ledger)
+            return move_to_seeder(call, data['hash'], retained=data['retained'], plex_library=data.get('plex_library',''), ledger_clock=ledger)
     if action == 'library-move-to-seeder':
         from download_storage import move_to_seeder
         with CreditLedger().transaction() as ledger:
@@ -449,7 +449,7 @@ def execute(action, data):
                 if any(str(current.get(key,'')).lower() in hashes for key in ('hash','infohash_v1','infohash_v2')):
                     return {'ok':True,'already_present':True}
         from download_storage import prepare
-        options = {'savepath':prepare(meta['hashes'],name=meta.get('name',''),convert=convert,retained=data.get('retained','')), 'autoTMM':'false', 'stopped':'false', 'forceStart':'false',
+        options = {'savepath':prepare(meta['hashes'],name=meta.get('name',''),convert=convert,retained=data.get('retained',''),plex_library=data.get('plex_library','')), 'autoTMM':'false', 'stopped':'false', 'forceStart':'false',
                    'ratioLimit':initial_managed_ratio(meta['hashes'],seed_ratio(policy['ratio_limit']),ratio_only=policy['ratio_action']=='delete_ratio',adaptive=policy['ratio_action']=='automatic',stop_on_complete=policy['ratio_action']=='stop_keep',seed_minutes=policy.get('seed_minutes')),
                    'seedingTimeLimit':-1, 'inactiveSeedingTimeLimit':-1,
                    'shareLimitAction':'RemoveWithContent' if policy['ratio_action'] not in ('keep','stop_keep') else 'Stop'}

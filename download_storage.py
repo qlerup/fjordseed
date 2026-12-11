@@ -226,9 +226,22 @@ def retained_folder(name, root, occupied):
     return path
 
 
-def register_retained_folder(path):
+def register_retained_folder(path, plex_library=''):
     """Called under the storage transaction after validating the destination."""
+    if plex_library:
+        if plex_library not in ('movie','show','new-movie','new-show'):
+            raise ValueError('Vælg Film eller Serier i Plex.')
+        manifest = path.parent/'.fjordseed-plex-folders.json'
+        if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):
+            raise ValueError('Plex-mappelisten er ugyldig.')
+        assignments = read(manifest, {})
+        existing = {'movie':'movie','series':'show'}.get(path.name.casefold(), assignments.get(path.name))
+        if existing and existing != plex_library:
+            raise ValueError('Mappen tilhører allerede et andet Plex-bibliotek.')
     path.mkdir(exist_ok=True)
+    if plex_library and assignments.get(path.name) != plex_library:
+        assignments[path.name] = plex_library
+        atomic(manifest, json.dumps(assignments), mode=0o644)
     registry = CONFIG/'retained-folders.json'
     roots = read(registry, {})
     names = roots.setdefault(str(path.parent), [])
@@ -237,10 +250,10 @@ def register_retained_folder(path):
         atomic(registry, json.dumps(roots))
 
 
-def create_retained_folder(name):
+def create_retained_folder(name, plex_library=''):
     with transaction() as entries:
         path = retained_folder(name, download_root(), occupied_release_paths(entries))
-        register_retained_folder(path)
+        register_retained_folder(path, plex_library)
     return {'ok':True}
 
 
@@ -262,7 +275,7 @@ def retained_folders():
     return {'folders':folders}
 
 
-def prepare(hashes, folder='', name='', convert=False, retained=''):
+def prepare(hashes, folder='', name='', convert=False, retained='', plex_library=''):
     """Capture destination at add time, including across default-folder changes."""
     from rss import folder_path
     root = download_root()
@@ -273,7 +286,7 @@ def prepare(hashes, folder='', name='', convert=False, retained=''):
         if record is None:
             if retained:
                 target = retained_folder(retained, root, occupied_release_paths(entries))
-                register_retained_folder(target)
+                register_retained_folder(target, plex_library)
             if convert:
                 from conversion import require_enabled
                 require_enabled()
@@ -500,7 +513,7 @@ def seeder_state(row, record, root):
     return 'library'
 
 
-def move_to_seeder(api, ident, policy=None, retained=None, ledger_clock=None):
+def move_to_seeder(api, ident, policy=None, retained=None, ledger_clock=None, plex_library=''):
     from conversion import checked, safe_relative
     from library_conversion import ledger
     from merge_media import buffered_in_use
@@ -537,13 +550,13 @@ def move_to_seeder(api, ident, policy=None, retained=None, ledger_clock=None):
             root = download_root()
             folder = retained_folder(retained, root, occupied_release_paths(entries))
             if source.parent == folder:
-                register_retained_folder(folder)
+                register_retained_folder(folder, plex_library)
                 return {'ok':True, 'state':'sorted'}
             if (folder == source or (folder.is_relative_to(source) and source != root)
                     or any(path.is_relative_to(folder) for path in paths)):
                 raise ValueError('Målmappen ligger i torrentens egen mappe.')
             destination = migration_target(folder, row['name'], entries)
-            register_retained_folder(folder)
+            register_retained_folder(folder, plex_library)
             if row.get('auto_tmm'):
                 api('torrents/setAutoManagement', {'hashes':ident, 'enable':'false'})
             if ledger_clock is not None:

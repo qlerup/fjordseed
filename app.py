@@ -610,7 +610,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                             raise ValueError('Trackerens API-adgang skal være aktiv, før feedet kan startes med badgekrav.')
                 if (data.get('create_retained_folder') is True and not validated['convert']
                         and validated['ratio_action'] in ('keep','stop_keep')):
-                    runtime.rpc('library-create-retained-folder', {'name':validated['folder']})
+                    runtime.rpc('library-create-retained-folder', {'name':validated['folder'],'plex_library':data.get('plex_library','')})
                 ident=rss.save(merged, explicit_start=bool(data.get('download_from')))
                 sync_feed_changes()
                 return {'ok':True,'id':ident}
@@ -741,7 +741,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
             if not raw or raw[:1] != b'd':
                 return jsonify(error='Torrentfilen er ugyldig.'),400
             payload = {'torrent':base64.b64encode(raw).decode()}
-        response=app.make_response(invoke('add', {**payload, **policy,'convert':convert, **({'retained':request.form['retained']} if request.form.get('retained') and policy['ratio_action'] in ('keep','stop_keep') else {})}))
+        response=app.make_response(invoke('add', {**payload, **policy,'convert':convert, **({'retained':request.form['retained'],'plex_library':request.form.get('plex_library','')} if request.form.get('retained') and policy['ratio_action'] in ('keep','stop_keep') else {})}))
         if response.status_code<300:
             try:
                 meta=magnet_meta(magnet) if magnet else torrent_meta(raw)
@@ -783,7 +783,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
         if not isinstance(payload,dict) or type(payload.get('confirm_early_stop',False)) is not bool:
             return jsonify(error='Ugyldig bekræftelse.'),400
         if action=='sort-retained':
-            return invoke('library-sort-retained', {'hash':ident.lower(), 'retained':payload.get('retained','')})
+            return invoke('library-sort-retained', {'hash':ident.lower(), 'retained':payload.get('retained',''),'plex_library':payload.get('plex_library','')})
         if action=='move-to-seeder':
             move={'hash':ident.lower()}
             if 'ratio_action' in payload:
