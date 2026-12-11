@@ -562,15 +562,28 @@ $('#delete-form').onsubmit=async e=>{
  }catch(e){error('#delete-error',e);}finally{controls.forEach(control=>control.disabled=false);}
 };
 
+function renderSortQueue(torrents,available){
+ const queue=torrents.filter(t=>t.sort_queue).sort((a,b)=>a.sort_queue.position-b.sort_queue.position);
+ const empty=$('#flytning-queue-empty');
+ empty.hidden=queue.length>0;
+ empty.textContent=available?'Ingen flytninger i kø.':'Afventer forbindelse til qBittorrent.';
+ $('#flytning-queue').replaceChildren(...queue.map(t=>{
+  const item=node('li'),job=t.sort_queue;
+  item.append(node('strong','',t.name),node('p','muted small','Til '+job.folder+' · '+(job.error|| (job.active?'Flytning bestilt hos qBittorrent':'Venter i kø'))));
+  if(job.active&&!job.error)item.append(torrentProgress({...t,state:'moving'}));
+  return item;
+ }));
+}
 function renderSeeder(){
  const sorting=!$('#flytning-view').hidden;
  if(!sorting&&$('#seeder-view').hidden)return;
  const prefix=sorting?'flytning':'seeder';
  const list=$('#'+prefix+'-list'),available=current?.ready&&current.torrents_available!==false;
  const torrents=available?current.torrents.filter(t=>t.seeder_state):[];
+ if(sorting)renderSortQueue(torrents,available);
  const normalize=name=>name.toLocaleLowerCase('da').replace(/[._-]+/g,' ');
  const words=normalize($('#'+prefix+'-search').value).split(/\s+/).filter(Boolean);
- const matches=torrents.filter(t=>words.every(word=>normalize(t.name).includes(word)));
+ const matches=torrents.filter(t=>(!sorting||!t.sort_queue)&&words.every(word=>normalize(t.name).includes(word)));
  const signature=JSON.stringify(matches.map(t=>[t.hash,t.name,t.size,t.seeder_state,t.retained_folder]));
  $('#'+prefix+'-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+torrents.length+' torrents';
  if(signature===list.dataset.signature)return;
@@ -609,8 +622,8 @@ $('#sort-form').onsubmit=async event=>{
  event.preventDefault();
  const button=$('#sort-save');button.disabled=true;
  try{
-  await api('/api/torrents/'+event.currentTarget.dataset.hash+'/sort-retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({retained:retainedValue('sort')})});
-  $('#sort-dialog').close();toast('Mappevalget er gemt.');await refresh();
+  const result=await api('/api/torrents/'+event.currentTarget.dataset.hash+'/sort-retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({retained:retainedValue('sort')})});
+  $('#sort-dialog').close();toast(result.state==='sorted'?'Torrenten ligger allerede i mappen.':'Torrenten er føjet til flyttekøen.');await refresh();
  }catch(e){error('#sort-error',e);}finally{button.disabled=false;}
 };
 for(const prefix of ['sort','rss','ratio']){

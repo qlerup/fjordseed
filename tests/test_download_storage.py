@@ -365,3 +365,32 @@ def test_sort_existing_with_qbittorrent_and_keep_policy(tmp_path, seeded):
     assert ds.move_to_seeder(api, torrent['hash'], retained='Film')['state'] == 'sorted'
     assert 'Film' in ds.retained_folders()['folders']
     assert all(call.args[0] != 'torrents/setShareLimits' for call in api.call_args_list)
+
+
+
+def test_sort_queue_is_fifo_across_polls_and_client_move_delay():
+    root = ds.download_root()
+    torrents = []
+    for token in ('a', 'b', 'c'):
+        source = root/token
+        source.mkdir(parents=True)
+        torrents.append(row(str(source), hash=token*40, name=token))
+    first, second, third = torrents
+    rows = list(reversed(torrents))
+    api = Mock(side_effect=lambda path, data=None: Mock(json=lambda: rows if path=='torrents/info' else [{'name':'film.mkv'}]))
+    for torrent in torrents:
+        ds.move_to_seeder(api, torrent['hash'], retained='Movie')
+    def pending():
+        return [r['name'] for r, _ in ds.sort_queue(rows, ds.read(ds.CONFIG/'download-storage.json', {}))]
+    def moves():
+        return [call.args[1]['hashes'] for call in api.call_args_list if call.args[0]=='torrents/setLocation']
+    assert pending() == ['a','b','c']
+    for state in ('stalledUP','stalledUP','moving'):
+        first['state'] = state
+        assert ds.publish_complete(api, rows) == []
+        assert moves() == [first['hash']]
+    first.update(state='stalledUP',save_path=str(root/'Movie'/'a'))
+    assert ds.publish_complete(api, rows) == []
+    assert pending() == ['b','c']
+    assert ds.publish_complete(api, rows) == []
+    assert moves() == [first['hash'],second['hash']]

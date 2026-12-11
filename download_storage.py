@@ -351,12 +351,27 @@ def retained_library():
     return library
 
 
+def sort_queue(rows, entries):
+    pending = []
+    for row in rows:
+        record = next((entries[k] for k in (row.get('hash'), row.get('infohash_v1'), row.get('infohash_v2'))
+                       if k in entries), {})
+        if record.get('sorting') and not record.get('published'):
+            pending.append((row, record))
+    pending.sort(key=lambda pair: (pair[0].get('state') != 'moving', not pair[1].get('sort_started'),
+                                   pair[1].get('sort_order', 0), pair[0]['hash']))
+    return pending
+
+
 def publish_complete(api, rows):
     """Publish retained payloads; optionally migrate older torrents via qBittorrent."""
     from merge_media import buffered_in_use
     errors = []
     library=retained_library()
     with transaction() as entries:
+        queue = sort_queue(rows, entries)
+        head = queue[0][0]['hash'] if queue else None
+        native_moves = {row['hash'] for row in rows if row.get('state') == 'moving'}
         merge_sources = buffered_in_use()
         active={row.get(k) for row in rows for k in ('hash','infohash_v1','infohash_v2') if row.get(k)}
         migration_busy=any(entries.get(h,{}).get('migration') and not entries[h].get('published')
@@ -367,6 +382,8 @@ def publish_complete(api, rows):
                 continue
             record = next((entries.get(row.get(k)) for k in ('hash','infohash_v1','infohash_v2')
                            if entries.get(row.get(k))), None)
+            if record and record.get('sorting') and (row['hash'] != head or native_moves - {head}):
+                continue
             if record and (record.get('library_replaced') or record.get('manual_seed_target')):
                 continue
             if record and record.get('files_deleted'):
@@ -420,7 +437,8 @@ def publish_complete(api, rows):
                 for key, value in entries.items():
                     if value['stage'] == record['stage']:
                         value['published'] = True
-                        value.pop('sorting', None)
+                        for field in ('sorting', 'sort_order', 'sort_started', 'sort_error'):
+                            value.pop(field, None)
                         value.pop('sort_source', None)
                 if record.get('cleanup_stage',True):
                     try:
@@ -428,7 +446,11 @@ def publish_complete(api, rows):
                     except OSError:
                         pass
                 continue
+            if record.get('sorting') and 0 <= time.time()-record.get('sort_started', 0) < 60:
+                continue
             if current != record.get('sort_source', record['stage']):
+                if record.get('sorting'):
+                    record['sort_error'] = 'Placeringen er ændret. Kontrollér torrenten i qBittorrent.'
                 errors.append('En torrent har skiftet placering; automatisk flytning er sat på pause.')
                 continue
             try:
@@ -445,8 +467,13 @@ def publish_complete(api, rows):
                 if marker.is_symlink():
                     raise ValueError('Flyttemarkeringen må ikke være et link.')
                 marker.touch(exist_ok=True)
+                if record.get('sorting'):
+                    record['sort_started'] = time.time()
+                    record.pop('sort_error', None)
                 api('torrents/setLocation', {'hashes':row['hash'], 'location':str(target)})
             except Exception:
+                if record.get('sorting'):
+                    record['sort_error'] = 'Flytningen afventer kontrol af målmappe og skriverettigheder.'
                 errors.append('En færdig download kunne ikke flyttes. Kontrollér lager og skriverettigheder.')
     return errors
 
@@ -523,8 +550,9 @@ def move_to_seeder(api, ident, policy=None, retained=None, ledger_clock=None):
                 ledger_clock.pause_for_move(row)
             # The normal publisher creates the marker, retries setLocation and
             # acknowledges the new save path before exposing it to the library.
+            order = 1 + max((v.get('sort_order', 0) for v in entries.values() if v.get('sorting')), default=0)
             for key in keys:
-                entries[key] = {'stage':str(destination), 'target':str(destination), 'sort_source':str(source),
+                entries[key] = {'sort_order':order, 'stage':str(destination), 'target':str(destination), 'sort_source':str(source),
                                 'published':False, 'sorting':True, 'cleanup_stage':False}
             return {'ok':True, 'state':'requested'}
         destination = checked(seeding_root()/(download_name(row['name'])+'-'+ident))
@@ -576,7 +604,7 @@ def moving_progress(row, entries):
     if not record or not row.get('size') or row['size'] <= 0:
         return unknown
     destination = Path(record['target'] if row.get('share_limit_action') in ('Stop','Remove') else record['stage'])
-    if str(destination).rstrip('/') == str(row.get('save_path','')).rstrip('/'):
+    if not record.get('sorting') and str(destination).rstrip('/') == str(row.get('save_path','')).rstrip('/'):
         return unknown
     try:
         if any(p.is_symlink() for p in (destination, *destination.parents)):

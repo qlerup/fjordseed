@@ -352,7 +352,7 @@ def execute(action, data):
         with CreditLedger().transaction() as ledger:
             return move_to_seeder(call, data['hash'], data.get('policy'), ledger_clock=ledger)
     if action == 'status':
-        from download_storage import seeder_state, download_root
+        from download_storage import seeder_state, download_root, sort_queue
         library_root = download_root()
         from download_storage import is_saved_original, moving_progress, read as storage_read, CONFIG as storage_config
         storage_entries = storage_read(storage_config/'download-storage.json', {})
@@ -362,6 +362,10 @@ def execute(action, data):
         torrents=[]
         with CreditLedger().snapshot() as ledger:
             rows = call('torrents/info').json()
+            queue = {r['hash']:{'position':index, 'folder':Path(rec['target']).parent.name,
+                                'active':bool(rec.get('sort_started') or r.get('state')=='moving'),
+                                'error':rec.get('sort_error')}
+                     for index,(r,rec) in enumerate(sort_queue(rows, storage_entries), 1)}
             credits=[ledger.update(row) for row in rows]
             for row,credit in zip(rows,credits):
                 if any(storage_entries.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2')):
@@ -372,7 +376,7 @@ def execute(action, data):
                 state=seeder_state(row,storage_record,library_root)
                 parent = Path(row.get('save_path') or '.').parent
                 folder = str(parent.relative_to(library_root)) if state == 'library' and parent.is_relative_to(library_root) and parent != library_root else ''
-                torrents.append({**{k:row.get(k) for k in fields},**credit,'retained_folder':folder,
+                torrents.append({**{k:row.get(k) for k in fields},**credit,'retained_folder':folder,'sort_queue':queue.get(row['hash']),
                     'seeder_state':'moving' if state=='seeded' and storage_record.get('manual_seed_policy') else state,
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
                     'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
