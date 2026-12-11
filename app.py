@@ -589,6 +589,9 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                 if isinstance(merged,dict) and not merged.get('url'):
                     merged['url']=(current or {}).get('url','')
                 validated=validate_feed(merged)
+                if (data.get('require_retained_folder') is True and not validated['convert']
+                        and validated['ratio_action'] in ('keep','stop_keep') and not validated['folder']):
+                    raise ValueError('Vælg en mappe i Behold.')
                 if validated['convert'] and not (current or {}).get('convert') and not state.get().get('streaming',{}).get('conversion_enabled',False):
                     raise ValueError('Slå GPU-konvertering til under Streaming først.')
                 retained_pause=(current and not validated['enabled']
@@ -715,6 +718,9 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
             if convert and not Streaming(runtime).public()['conversion_enabled']:
                 raise ValueError('Slå GPU-konvertering til under Streaming først.')
             policy = share_policy({'ratio_limit':1,'ratio_action':'delete'} if convert else request.form, manual=True)
+            if ('retained' in request.form and policy['ratio_action'] in ('keep','stop_keep')
+                    and not request.form['retained'].strip()):
+                raise ValueError('Vælg en mappe i Behold.')
         except ValueError as exc:
             return jsonify(error=str(exc)),400
         magnet = request.form.get('magnet','').strip()

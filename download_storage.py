@@ -230,7 +230,7 @@ def retained_folders():
     root = download_root()
     entries = read(CONFIG/'download-storage.json', {})
     occupied = occupied_release_paths(entries)
-    names = {'Film', 'Serier'}
+    names = {'Movie', 'Series'}
     names.update(p.name for p in root.iterdir() if p.is_dir() and not p.is_symlink())
     folders = []
     for name in sorted(names, key=str.casefold):

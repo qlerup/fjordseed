@@ -231,6 +231,7 @@ function updateRssStart(){
  $('#rss-start-date').readOnly=choice!=='custom';
 }
 function resetRssForm(){
+ $('#rss-retained').querySelector('[data-feed-folder]')?.remove();
  rssTitleFilters={include:[],exclude:[]};updateRssFilterSummary();
  $('#rss-form').reset();$('#rss-id').value='';$('#rss-url').required=true;$('#rss-url-status').hidden=true;
  showRssMaxSize(null);
@@ -244,7 +245,15 @@ function rssShowStep(seeding){
  $('#rss-source-step').hidden=seeding;$('#rss-seeding-step').hidden=!seeding;
  $('#rss-next').hidden=seeding;$('#rss-save').hidden=!seeding;$('#rss-back').hidden=!seeding;$('#rss-cancel').hidden=seeding;
  $('#rss-form-title').textContent=seeding?'Seeding og filer':($('#rss-id').value?'Rediger RSS-feed':'Tilføj RSS-feed');
- if(seeding){$('#rss-source-summary').textContent='RSS: '+$('#rss-name').value;updateSeedingFields('rss');$('#rss-action').focus();}
+ if(seeding){
+  const folder=$('#rss-folder').value.trim(),select=$('#rss-retained');
+  if(folder && !select.value){
+   if(![...select.options].some(o=>o.value===folder)){
+    const option=new Option(folder,folder);option.dataset.feedFolder='true';select.add(option,select.lastElementChild);
+   }
+   select.value=folder;
+  }
+  $('#rss-source-summary').textContent='RSS: '+$('#rss-name').value;updateSeedingFields('rss');$('#rss-action').focus();}
 }
 function openRssForm(feed=null){
  chooseMethod('rss');$('#add-title').textContent=feed?'Rediger RSS-feed':'Tilføj download';
@@ -427,7 +436,7 @@ $('#rss-form').onsubmit=async e=>{
  try{
   const start=$('#rss-start').value==='all'?null:new Date($('#rss-start-date').value).toISOString();
   await api('/api/rss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:(!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)&&retainedValue('rss'))||$('#rss-folder').value,
+   require_retained_folder:true,id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)?retainedValue('rss'):$('#rss-folder').value,
    convert:$('#rss-convert').checked,ratio_limit:$('#rss-ratio').value,ratio_action:$('#rss-action').value,
    download_from:start,enabled:$('#rss-enabled').checked,required_badges:selectedRssBadges(),
    max_size_bytes:rssMaxSize(),

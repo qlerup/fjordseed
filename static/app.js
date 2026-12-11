@@ -502,7 +502,7 @@ function retainedValue(prefix){
 }
 function retainedFields(prefix,visible){
  const box=$('#'+prefix+'-retained-fields'),select=$('#'+prefix+'-retained'),input=$('#'+prefix+'-retained-name');
- box.hidden=!visible;select.disabled=!visible;
+ box.hidden=!visible;select.disabled=!visible;select.required=visible;
  const creating=visible&&select.value==='/new';
  input.closest('label').hidden=!creating;input.disabled=!creating;input.required=creating;
  select.onchange=()=>retainedFields(prefix,visible);
@@ -510,7 +510,7 @@ function retainedFields(prefix,visible){
  select.dataset.loaded='true';
  api('/api/retained-folders').then(({folders})=>{
   const selected=select.value;
-  for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value))option.remove();
+  for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value) && !option.dataset.feedFolder)option.remove();
   for(const name of folders)if(![...select.options].some(o=>o.value===name))select.add(new Option(name,name),select.lastElementChild);
   if([...select.options].some(o=>o.value===selected))select.value=selected;
   $('#'+prefix+'-retained-status').textContent='';
@@ -561,42 +561,41 @@ $('#delete-form').onsubmit=async e=>{
   $('#delete-dialog').close();await refresh();toast(choice==='files'?'Filerne er slettet. Torrenten er beholdt stoppet.':files?'Torrent og downloadede filer er slettet.':'Torrenten er fjernet. Downloadede filer er bevaret.');
  }catch(e){error('#delete-error',e);}finally{controls.forEach(control=>control.disabled=false);}
 };
-let seederListSignature='';
+
 function renderSeeder(){
- if($('#seeder-view').hidden)return;
- const list=$('#seeder-list'),available=current?.ready&&current.torrents_available!==false;
+ const sorting=!$('#flytning-view').hidden;
+ if(!sorting&&$('#seeder-view').hidden)return;
+ const prefix=sorting?'flytning':'seeder';
+ const list=$('#'+prefix+'-list'),available=current?.ready&&current.torrents_available!==false;
  const torrents=available?current.torrents.filter(t=>t.seeder_state):[];
  const normalize=name=>name.toLocaleLowerCase('da').replace(/[._-]+/g,' ');
- const words=normalize($('#seeder-search').value).split(/\s+/).filter(Boolean);
+ const words=normalize($('#'+prefix+'-search').value).split(/\s+/).filter(Boolean);
  const matches=torrents.filter(t=>words.every(word=>normalize(t.name).includes(word)));
  const signature=JSON.stringify(matches.map(t=>[t.hash,t.name,t.size,t.seeder_state,t.retained_folder]));
- $('#seeder-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+torrents.length+' torrents';
- if(signature===seederListSignature)return;
- seederListSignature=signature;
+ $('#'+prefix+'-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+torrents.length+' torrents';
+ if(signature===list.dataset.signature)return;
+ list.dataset.signature=signature;
  const focused=list.contains(document.activeElement)?document.activeElement.dataset.hash:null;
  list.replaceChildren(...matches.map(t=>{
   const row=node('li'),info=node('div'),action=node('button','secondary');
   const state={library:'Bibliotek',moving:'Flytter',seeded:'Seeder'}[t.seeder_state];
   info.append(node('strong','',t.name),node('small','muted',size(t.size)+' · '+state+(t.retained_folder?' / '+t.retained_folder:'')));
   action.type='button';action.dataset.hash=t.hash;
-  action.textContent=t.seeder_state==='seeded'?'Vælg seedingregel':t.seeder_state==='moving'?'Flytter…':'Flyt til Seeder';
+  action.textContent=sorting?(t.seeder_state==='moving'?'Flytter…':'Vælg mappe'):t.seeder_state==='seeded'?'Vælg seedingregel':t.seeder_state==='moving'?'Flytter…':'Flyt til Seeder';
   action.disabled=t.seeder_state==='moving';
   action.setAttribute('aria-label',action.textContent+' · '+t.name);
   row.append(info,action);
-  if(t.seeder_state!=='moving'){
-   const sort=node('button','secondary','Flyt til mappe i Behold');
-   sort.type='button';sort.dataset.hash=t.hash;sort.dataset.sort='true';row.append(sort);
-  }
   return row;
  }));
  if(focused)Array.from(list.querySelectorAll('button')).find(b=>b.dataset.hash===focused)?.focus({preventScroll:true});
 }
+$('#flytning-search').oninput=renderSeeder;
 $('#seeder-search').oninput=renderSeeder;
-$('#seeder-list').onclick=async event=>{
+$('#flytning-list').onclick=$('#seeder-list').onclick=event=>{
  const button=event.target.closest('button[data-hash]');
  if(!button||button.disabled||!current?.ready||current.torrents_available===false)return;
  const torrent=current.torrents.find(t=>t.hash===button.dataset.hash);
- if(button.dataset.sort && torrent){
+ if(event.currentTarget.id==='flytning-list' && torrent){
   const form=$('#sort-form');form.reset();form.dataset.hash=torrent.hash;
   $('#sort-name').textContent=torrent.name;$('#sort-error').hidden=true;
   $('#sort-retained').required=true;$('#sort-dialog').showModal();retainedFields('sort',true);return;
@@ -621,10 +620,10 @@ for(const prefix of ['sort','rss','ratio']){
 let downloadFilter='all';
 function showView(focus=false){
  const requested=location.hash==='#settings'?'connection':location.hash.slice(1);
- const view=['overview','torrents','search','streaming','storage','connection','trackers','rss','conversion','seeder','appearance'].includes(requested)?requested:'overview';
+ const view=['overview','torrents','search','streaming','storage','connection','trackers','rss','conversion','seeder','flytning','appearance'].includes(requested)?requested:'overview';
  $('#search-view').hidden=view!=='search';
  const downloads=view==='torrents'||view==='rss';
- const settings=['connection','streaming','storage','trackers','conversion','seeder','appearance'].includes(view);
+ const settings=['connection','streaming','storage','trackers','conversion','seeder','flytning','appearance'].includes(view);
  $('#settings-tabs').hidden=!settings;
  $('#appearance-view').hidden=view!=='appearance';
  document.querySelectorAll('#settings-tabs a').forEach(link=>{
@@ -639,7 +638,8 @@ function showView(focus=false){
  const vpn=view==='connection',trackers=view==='trackers',rss=view==='rss',storage=view==='storage';
  $('#storage-view').hidden=!storage;
  $('#seeder-view').hidden=view!=='seeder';
- if(view==='seeder')renderSeeder();
+ $('#flytning-view').hidden=view!=='flytning';
+ if(view==='seeder'||view==='flytning')renderSeeder();
  // Keep the shared queue above the list it describes in each download view.
  $('#download-toolbar').after($('#download-queue'));
  $('#download-queue').hidden=view!=='torrents'&&!rss;
@@ -651,7 +651,8 @@ function showView(focus=false){
  if(overview){$('#breadcrumb').textContent='Seedbox / Oversigt';$('#page-title').textContent='Din seedbox i overblik';$('#page-description').textContent='Følg din VPN-forbindelse, dine trackerkonti og din udvikling over tid.';}
  if(view==='search'){$('#breadcrumb').textContent='Seedbox / Søg';$('#page-title').textContent='Find dit næste download';$('#page-description').textContent='Søg, vælg og hent direkte i FjordSeed.';}
  document.querySelectorAll('.nav').forEach(link=>{const active=link.hash==='#'+(settings?'settings':downloads?'torrents':view);link.classList.toggle('active',active);if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
- if(settings){$('#breadcrumb').textContent='Seedbox / Indstillinger / '+({connection:'VPN-forbindelse',streaming:'Streaming',storage:'Lager og mapper',trackers:'Trackere',conversion:'Konvertering',seeder:'Seeder',appearance:'Tema'}[view]);$('#page-title').textContent='Indstillinger';}
+ if(settings){$('#breadcrumb').textContent='Seedbox / Indstillinger / '+({connection:'VPN-forbindelse',streaming:'Streaming',storage:'Lager og mapper',trackers:'Trackere',conversion:'Konvertering',seeder:'Seeder',flytning:'Flytning',appearance:'Tema'}[view]);$('#page-title').textContent='Indstillinger';}
+ if(view==='flytning')$('#page-description').textContent='Sortér færdige downloads i mapper under Behold.';
  if(view==='seeder')$('#page-description').textContent='Flyt færdige torrents og vælg, hvordan de skal seedes.';
  if(view==='appearance')$('#page-description').textContent='Dit tema, din stemning. Vælg udseende og bevægelse.';
  if(view==='conversion')$('#page-description').textContent='Vælg GPU-konvertering på serveren eller en tilsluttet pc.';

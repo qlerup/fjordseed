@@ -326,7 +326,7 @@ def test_retained_folder_choices_and_new_download():
     (root/'Seeder').mkdir()
     (root/'.incomplete').mkdir()
     ds.prepare(['b'*40], name='Release')
-    assert set(ds.retained_folders()['folders']) == {'Familie', 'Serier', 'Film'}
+    assert set(ds.retained_folders()['folders']) == {'Familie', 'Movie', 'Series'}
     for folder in ('../escape', 'nested/subdir', 'Seeder', 'Originals', 'Release'):
         with pytest.raises(ValueError):
             ds.prepare(['a'*40], name='Filmnavn', retained=folder)
