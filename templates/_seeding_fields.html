@@ -11,7 +11,7 @@
 <div id="{{ prefix }}-retained-fields" hidden>
 <label>Mappe i Behold<select id="{{ prefix }}-retained"><option value="">{{ default }}</option><option>Movie</option><option>Series</option><option value="/new">Opret ny</option></select></label>
 <label hidden>Navn på ny mappe<input id="{{ prefix }}-retained-name" maxlength="100" pattern=".*\S.*" disabled></label>
-<label hidden>Plex-bibliotek<select id="{{ prefix }}-plex-library" disabled><option value="">Vælg visning i Plex</option><option value="new-movie">Eget bibliotek · Film (filmstrimmel)</option><option value="new-show">Eget bibliotek · Serier (tv-skærm)</option><option value="movie">Mappe i biblioteket Film</option><option value="show">Mappe i biblioteket Serier</option></select></label>
+<label hidden>Type for det nye Plex-bibliotek<select id="{{ prefix }}-plex-library" disabled><option value="">Vælg type</option><option value="new-movie">Film (filmstrimmel)</option><option value="new-show">Serier (tv-skærm)</option></select></label>
 <small class="muted" id="{{ prefix }}-retained-status" role="status"></small></div>
 {%- endmacro %}
 

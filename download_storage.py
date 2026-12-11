@@ -229,7 +229,7 @@ def retained_folder(name, root, occupied):
 def register_retained_folder(path, plex_library=''):
     """Called under the storage transaction after validating the destination."""
     if plex_library:
-        if plex_library not in ('movie','show','new-movie','new-show'):
+        if plex_library not in ('new-movie','new-show'):
             raise ValueError('Vælg Film eller Serier i Plex.')
         manifest = path.parent/'.fjordseed-plex-folders.json'
         if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):

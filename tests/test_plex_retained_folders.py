@@ -1,5 +1,7 @@
 from xml.etree import ElementTree as ET
 
+import pytest
+
 import download_storage as ds
 from deploy.plex_retained_folders import reconcile
 
@@ -26,10 +28,15 @@ def test_new_and_existing_plex_library_modes_are_idempotent():
             assert params['location']==[str(root/'Series'),str(root/'Drama')]
             ET.SubElement(sections[1],'Location',path=str(root/'Drama'))
     ds.create_retained_folder('Standup','new-movie')
-    ds.create_retained_folder('Drama','show')
+    with pytest.raises(ValueError):
+        ds.create_retained_folder('Drama','show')
+    ds.create_retained_folder('Drama','new-show')
     mapping=ds.read(root/'.fjordseed-plex-folders.json',{})
     reconcile(root,mapping,request)
     reconcile(root,mapping,request)
-    assert changes==['POST','PUT']
+    assert changes==['POST','POST']
+    assert sections[3].get('title')=='Drama'
+    assert sections[3].get('type')=='show'
+    assert sections[3].find('Location').get('path')==str(root/'Drama')
     assert sections[2].get('title')=='Standup'
     assert sections[2].get('type')=='movie'
