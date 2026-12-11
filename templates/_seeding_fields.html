@@ -17,7 +17,7 @@
 
 {% macro seeding_fields(prefix) -%}
 <label>Seeding og oprydning<select id="{{ prefix }}-action" aria-describedby="{{ prefix }}-keep-info">{{ seeding_options(prefix == 'ratio') }}</select></label>
-{{ retained_picker(prefix) }}
+{% if prefix != 'rss' %}{{ retained_picker(prefix) }}{% endif %}
 <p class="seeding-choice-info small" id="{{ prefix }}-keep-info" aria-live="polite">Efter download fortsætter seeding uden tids- eller ratiogrænse. Du stopper selv. Torrenten og filerne beholdes.</p>
 {% if prefix == 'ratio' %}<div id="ratio-time-fields" hidden><label for="ratio-seed-minutes">Seedtid i minutter<input type="number" id="ratio-seed-minutes" min="1" max="525600" step="1" value="60" inputmode="numeric" disabled aria-describedby="ratio-time-help"></label><p id="ratio-time-help" class="muted small">60 minutter = 1 time. Tiden tæller først efter download. Registrerede net-/VPN-udfald og pauser tæller ikke med.</p><p class="seeding-choice-info small">Dette valg kan slette før trackerens seedkrav er opfyldt. Torrenten og filerne slettes, når den valgte tid er nået, også hvis nogen downloader.</p></div>{% endif %}
 <div id="{{ prefix }}-limits" hidden>

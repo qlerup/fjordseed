@@ -589,6 +589,8 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                 if isinstance(merged,dict) and not merged.get('url'):
                     merged['url']=(current or {}).get('url','')
                 validated=validate_feed(merged)
+                if data.get('require_folder') is True and not validated['folder']:
+                    raise ValueError('Vælg en mappe til feedets downloads.')
                 if (data.get('require_retained_folder') is True and not validated['convert']
                         and validated['ratio_action'] in ('keep','stop_keep') and not validated['folder']):
                     raise ValueError('Vælg en mappe i Behold.')

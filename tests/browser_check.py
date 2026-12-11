@@ -79,6 +79,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert page.locator('#rss-badge-options').count()==0
             page.locator('#rss-name').fill('Linux feed')
             page.locator('#rss-url').fill('https://tracker.example/rss?passkey=fixture-secret')
+            page.locator('#rss-keep').uncheck()
             page.locator('#rss-folder').fill('linux/releases')
             page.locator('#rss-next').click()
             page.locator('#rss-ratio').fill('3')

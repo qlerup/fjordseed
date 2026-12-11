@@ -230,14 +230,28 @@ function updateRssStart(){
  if(choice!=='custom'&&choice!=='all')$('#rss-start-date').value=rssLocalDate(Date.now()-Number(choice)*86400000);
  $('#rss-start-date').readOnly=choice!=='custom';
 }
+function updateRssDestination(){
+ const keep=$('#rss-keep').checked,action=$('#rss-action'),folder=$('#rss-folder');
+ $('#rss-subfolder-fields').hidden=keep;folder.disabled=keep;folder.required=!keep;
+ retainedFields('rss',keep);
+ for(const option of action.options){
+  const available=['keep','stop_keep'].includes(option.value)===keep;
+  option.hidden=!available;option.disabled=!available;
+ }
+ if(!action.selectedOptions.length||action.selectedOptions[0].disabled)action.value=keep?'keep':'automatic';
+ $('#rss-conversion-box').hidden=keep;
+ if(keep)$('#rss-convert').checked=false;
+ updateConversionChoice('rss');
+}
 function resetRssForm(){
- $('#rss-retained').querySelector('[data-feed-folder]')?.remove();
+ delete $('#rss-retained').dataset.savedFolder;
+ $('#rss-retained-status').textContent='';
  rssTitleFilters={include:[],exclude:[]};updateRssFilterSummary();
  $('#rss-form').reset();$('#rss-id').value='';$('#rss-url').required=true;$('#rss-url-status').hidden=true;
  showRssMaxSize(null);
  $('#rss-url').placeholder='https://tracker.example/rss?...';$('#rss-form-title').textContent='Tilføj RSS-feed';
  $('#rss-delete-notice').hidden=true;$('#rss-error').hidden=true;updateRssPath();updateRssStart();
- rssShowStep(false);
+ updateRssDestination();rssShowStep(false);
  updateRssBadges();
 }
 function rssShowStep(seeding){
@@ -246,13 +260,6 @@ function rssShowStep(seeding){
  $('#rss-next').hidden=seeding;$('#rss-save').hidden=!seeding;$('#rss-back').hidden=!seeding;$('#rss-cancel').hidden=seeding;
  $('#rss-form-title').textContent=seeding?'Seeding og filer':($('#rss-id').value?'Rediger RSS-feed':'Tilføj RSS-feed');
  if(seeding){
-  const folder=$('#rss-folder').value.trim(),select=$('#rss-retained');
-  if(folder && !select.value && $('#rss-id').value && folder===$('#rss-folder').dataset.saved){
-   if(![...select.options].some(o=>o.value===folder)){
-    const option=new Option(folder,folder);option.dataset.feedFolder='true';select.add(option,select.lastElementChild);
-   }
-   select.value=folder;
-  }
   $('#rss-source-summary').textContent='RSS: '+$('#rss-name').value;updateSeedingFields('rss');$('#rss-action').focus();}
 }
 function openRssForm(feed=null){
@@ -263,14 +270,20 @@ function openRssForm(feed=null){
   rssTitleFilters={include:[...(feed.title_include||[])],exclude:[...(feed.title_exclude||[])]};updateRssFilterSummary();
   $('#rss-id').value=feed.id;$('#rss-name').value=feed.name;$('#rss-url').required=false;$('#rss-url-status').hidden=false;
   showRssMaxSize(feed.max_size_bytes);
-  $('#rss-url').placeholder='Gemt adresse — indtast kun for at udskifte';$('#rss-folder').value=feed.folder;$('#rss-folder').dataset.saved=feed.folder;
+  $('#rss-url').placeholder='Gemt adresse — indtast kun for at udskifte';$('#rss-folder').value=feed.folder;
   $('#rss-convert').checked=!!feed.convert;$('#rss-ratio').value=feed.ratio_limit;$('#rss-action').value=feed.ratio_action;$('#rss-enabled').checked=feed.enabled;
+  $('#rss-keep').checked=!feed.convert&&['keep','stop_keep'].includes(feed.ratio_action);
+  if($('#rss-keep').checked&&feed.folder){
+   const select=$('#rss-retained');
+   select.dataset.savedFolder=feed.folder;
+   select.value=feed.folder;
+  }
   document.querySelectorAll('[name=rss-badge]').forEach(e=>e.checked=(feed.required_badges||[]).includes(e.value));
   $('#rss-start').value=feed.download_from?'custom':'all';
   if(feed.download_from)$('#rss-start-date').value=rssLocalDate(feed.download_from);
   updateRssStart();$('#rss-form-title').textContent='Rediger RSS-feed';$('#rss-delete-notice').hidden=['keep','stop_keep'].includes(feed.ratio_action);
  }
- updateRssPath();updateRssBadges();loadRssTrackers(feed?.tracker_id||'');if(!$('#add-dialog').open)$('#add-dialog').showModal();$('#rss-name').focus();
+ updateRssPath();updateRssBadges();loadRssTrackers(feed?.tracker_id||'');if(!$('#add-dialog').open)$('#add-dialog').showModal();updateRssDestination();$('#rss-name').focus();
 }
 function rssFeedCard(feed){
  const card=node('article','tracker-card rss-feed-card'),head=node('div','tracker-card-heading');
@@ -415,6 +428,7 @@ async function refreshRssTemporary(){
 setInterval(refreshRssTemporary,30000);
 $('#rss-manage').onclick=()=>{$('#rss-feeds-dialog').showModal();refreshRss();refreshRssTemporary();};
 $('#rss-history-dialog').addEventListener('close',()=>rssHistoryGeneration++);
+$('#rss-keep').onchange=updateRssDestination;
 $('#rss-folder').oninput=updateRssPath;
 $('#rss-start').onchange=updateRssStart;
 $('#rss-max-size').oninput=()=>$('#rss-max-size').setCustomValidity('');
@@ -436,7 +450,7 @@ $('#rss-form').onsubmit=async e=>{
  try{
   const start=$('#rss-start').value==='all'?null:new Date($('#rss-start-date').value).toISOString();
   await api('/api/rss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   plex_library:retainedPlexLibrary('rss'),require_retained_folder:true,create_retained_folder:$('#rss-retained').value==='/new',id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)?retainedValue('rss'):$('#rss-folder').value,
+   plex_library:$('#rss-keep').checked?retainedPlexLibrary('rss'):'',require_folder:true,create_retained_folder:$('#rss-keep').checked&&$('#rss-retained').value==='/new',id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:$('#rss-keep').checked?retainedValue('rss'):$('#rss-folder').value,
    convert:$('#rss-convert').checked,ratio_limit:$('#rss-ratio').value,ratio_action:$('#rss-action').value,
    download_from:start,enabled:$('#rss-enabled').checked,required_badges:selectedRssBadges(),
    max_size_bytes:rssMaxSize(),

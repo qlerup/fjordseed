@@ -427,7 +427,7 @@ function chooseMethod(method){
  $('#add-error').hidden=true;
 }
 $('#method-magnet').onclick=()=>chooseMethod('magnet');$('#method-file').onclick=()=>chooseMethod('file');
-$('#method-rss').onclick=()=>{chooseMethod('rss');};
+$('#method-rss').onclick=()=>{chooseMethod('rss');updateRssDestination();};
 $('#new-torrent').onclick=()=>{
  window.TorrentBatch?.reset();
  $('#add-form').reset();resetRssForm();loadRssTrackers('');chooseMethod('file');
@@ -514,16 +514,17 @@ function retainedFields(prefix,visible){
  if(!visible||!box.closest('dialog').open||select.dataset.loaded)return;
  select.dataset.loaded='true';
  api('/api/retained-folders').then(({folders})=>{
-  const selected=select.value;
-  for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value) && !option.dataset.feedFolder)option.remove();
+  const selected=select.value||select.dataset.savedFolder;
+  delete select.dataset.savedFolder;
+  for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value))option.remove();
   for(const name of folders)if(![...select.options].some(o=>o.value===name))select.add(new Option(name,name),select.lastElementChild);
   if([...select.options].some(o=>o.value===selected))select.value=selected;
-  $('#'+prefix+'-retained-status').textContent='';
+  $('#'+prefix+'-retained-status').textContent=selected&&!select.value?'Den tidligere mappe er ikke registreret i FjordSeed. Vælg en mappe.':'';
  }).catch(e=>{delete select.dataset.loaded;$('#'+prefix+'-retained-status').textContent=e.message;});
 }
 function updateSeedingFields(prefix){
  const action=$('#'+prefix+'-action').value;const deleting=!['keep','stop_keep'].includes(action);
- retainedFields(prefix,!deleting&&!$('#'+prefix+'-convert').checked);
+ if(prefix!=='rss')retainedFields(prefix,!deleting&&!$('#'+prefix+'-convert').checked);
  const timed=prefix==='ratio'&&action==='delete_time';
  if(prefix==='ratio'){$('#ratio-time-fields').hidden=!timed;$('#ratio-seed-minutes').disabled=!timed;$('#ratio-seed-minutes').required=timed;}
  $('#'+prefix+'-keep-info').textContent=seedingExplanation(action);
