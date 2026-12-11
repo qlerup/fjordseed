@@ -30,6 +30,35 @@ def test_move_time_frozen_across_pollers_restart_and_completion(action,monkeypat
     assert sample(15,'stalledUP')['seeding_time']==130
 
 
+@pytest.mark.parametrize('observe_moving', [True, False])
+def test_requested_sort_freezes_clock_even_between_polls(monkeypatch, observe_moving):
+    import download_storage as ds
+    tick = [100.]
+    monkeypatch.setattr(green_credit.time, 'monotonic', lambda: tick[0])
+    row = {'hash':'b'*40, 'state':'uploading', 'seeding_time':120, 'save_path':'/old'}
+    def sample():
+        green_credit.publish_seed_health(True, 'client')
+        with CreditLedger().transaction() as ledger:
+            return ledger.update(row)['seeding_time']
+    assert sample() == 120
+    with CreditLedger().transaction() as ledger:
+        ledger.pause_for_move(row)
+    if observe_moving:
+        with ds.transaction() as entries:
+            entries[row['hash']] = {'sorting':True, 'published':False}
+        tick[0] += 5
+        row['seeding_time'] += 5
+        assert sample() == 120
+    with ds.transaction() as entries:
+        entries[row['hash']] = {'published':True}
+    tick[0] += 5
+    row.update(save_path='/new', seeding_time=130)
+    assert sample() == 120
+    tick[0] += 5
+    row['seeding_time'] += 5
+    assert sample() == 125
+
+
 def test_native_move_time_cannot_trigger_50_hour_deletion():
     row={'state':'stalledUP','seeding_time':SEEDING_SECONDS+100,
          'share_limit_action':'RemoveWithContent','num_leechs':0,'upspeed':0}

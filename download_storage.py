@@ -473,7 +473,7 @@ def seeder_state(row, record, root):
     return 'library'
 
 
-def move_to_seeder(api, ident, policy=None, retained=None):
+def move_to_seeder(api, ident, policy=None, retained=None, ledger_clock=None):
     from conversion import checked, safe_relative
     from library_conversion import ledger
     from merge_media import buffered_in_use
@@ -519,6 +519,8 @@ def move_to_seeder(api, ident, policy=None, retained=None):
             register_retained_folder(folder)
             if row.get('auto_tmm'):
                 api('torrents/setAutoManagement', {'hashes':ident, 'enable':'false'})
+            if ledger_clock is not None:
+                ledger_clock.pause_for_move(row)
             # The normal publisher creates the marker, retries setLocation and
             # acknowledges the new save path before exposing it to the library.
             for key in keys:
@@ -534,6 +536,8 @@ def move_to_seeder(api, ident, policy=None, retained=None):
             record['manual_seed_policy'] = policy
         for key in keys:
             entries[key] = record
+        if ledger_clock is not None:
+            ledger_clock.pause_for_move(row)
         # Persist intent before the asynchronous call so a timeout/restart cannot
         # make the library publisher move this torrent back from Seeder.
         atomic(CONFIG/'download-storage.json', json.dumps(entries))

@@ -130,7 +130,7 @@ def sync_share_limits(api=None):
         # Stop before publishing can start an asynchronous file move.
         holds=set(storage_read(Path('/rpc/prewarning-holds.json'),[]))
         eligible=[(row,credit) for row,credit in zip(active_rows,credits)
-                  if not any(row.get(key) in holds for key in ('hash','infohash_v1','infohash_v2'))]
+                  if not credit.get('move_pending') and not any(row.get(key) in holds for key in ('hash','infohash_v1','infohash_v2'))]
         for row,credit in eligible:
             converting=any(storage_records.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2'))
             if credit.get('stop_on_complete') and not converting:
@@ -345,12 +345,12 @@ def execute(action, data):
         from download_storage import move_to_seeder
         if not isinstance(data.get('retained'), str) or not data['retained']:
             raise ValueError('Vælg en mappe i Behold.')
-        with CreditLedger().transaction():
-            return move_to_seeder(call, data['hash'], retained=data['retained'])
+        with CreditLedger().transaction() as ledger:
+            return move_to_seeder(call, data['hash'], retained=data['retained'], ledger_clock=ledger)
     if action == 'library-move-to-seeder':
         from download_storage import move_to_seeder
-        with CreditLedger().transaction():
-            return move_to_seeder(call, data['hash'], data.get('policy'))
+        with CreditLedger().transaction() as ledger:
+            return move_to_seeder(call, data['hash'], data.get('policy'), ledger_clock=ledger)
     if action == 'status':
         from download_storage import seeder_state, download_root
         library_root = download_root()

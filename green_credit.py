@@ -173,7 +173,7 @@ def physical_traffic(entry, row):
     return totals,delta,reset or not valid_upload
 
 
-def seed_time(entry, row, health=None):
+def seed_time(entry, row, health=None, move_pending=False):
     """Count only consecutive, verified active samples in the same client session."""
     health = health or {}
     tick = time.monotonic()
@@ -182,7 +182,7 @@ def seed_time(entry, row, health=None):
                  and isinstance(health.get('epoch'), str) and bool(health['epoch'])
                  and type(stamp) in (int, float) and math.isfinite(stamp)
                  and 0 <= tick-stamp < SEED_HEALTH_TTL)
-    active = available and row.get('state') in ('uploading', 'stalledUP', 'forcedUP')
+    active = available and not move_pending and row.get('state') in ('uploading', 'stalledUP', 'forcedUP')
     budget = 0
     raw = row.get('seeding_time')
     clock = entry.get('seed_clock')
@@ -212,6 +212,18 @@ def seed_time(entry, row, health=None):
 
 
 class CreditLedger:
+    def load_storage_records(self):
+        from download_storage import CONFIG as storage_config
+        self.storage_records = read(storage_config/'download-storage.json', {})
+
+    def pause_for_move(self, row):
+        # Record the last pre-move sample even if the whole move fits between polls.
+        self.update(row)
+        clock = self.entries[row['hash'].lower()].get('seed_clock')
+        if clock:
+            clock.update(active=False, budget=0)
+        self.save()
+
     @contextmanager
     def snapshot(self):
         """Render live counters without waiting for conversion's writer lock.
@@ -224,6 +236,7 @@ class CreditLedger:
         self.tracker_policies=read(POLICIES.with_name('tracker-credit.json'),{})
         self.feeds = read(CONFIG / 'fjord-rss.json', [])
         self.seed_health = seed_health()
+        self.load_storage_records()
         self.reconcile_tracker_archives()
         yield self
 
@@ -245,6 +258,7 @@ class CreditLedger:
                 self.tracker_policies=read(POLICIES.with_name('tracker-credit.json'),{})
                 self.feeds = read(CONFIG / 'fjord-rss.json', [])
                 self.seed_health = seed_health()
+                self.load_storage_records()
                 self.reconcile_tracker_archives()
                 yield self
                 self.save()
@@ -338,7 +352,12 @@ class CreditLedger:
         display_until=tracker_rules.get('green_until',until)
         display_until=display_until if type(display_until) in (int,float) else until
         raw_ratio = number(row.get('ratio'))
-        return {'seeding_time': seed_time(entry, row, self.seed_health), 'extra_seed_hours': entry.get('extra_seed_hours', 0),
+        record = next((self.storage_records[key] for key in
+                       (ident, row.get('infohash_v1'), row.get('infohash_v2')) if key in self.storage_records), {})
+        target = record.get('manual_seed_target')
+        move_pending = bool(record.get('sorting') and not record.get('published')
+                            or target and row.get('save_path') != target or row.get('state') == 'moving')
+        return {'seeding_time': seed_time(entry, row, self.seed_health, move_pending), 'move_pending':move_pending, 'extra_seed_hours': entry.get('extra_seed_hours', 0),
                 'seed_minutes': entry.get('seed_minutes'),
                 'ratio_only': entry.get('ratio_only', False),
                 'adaptive_seeding': entry.get('adaptive_seeding', False),
