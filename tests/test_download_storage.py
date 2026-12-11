@@ -293,7 +293,8 @@ def test_manual_move_uses_qbit_and_prevents_republication(tmp_path, monkeypatch)
     with pytest.raises(ValueError,match='samme filer'):
         ds.move_to_seeder(api,ident)
     replacement.update(save_path=str(library/'New release'))
-    assert ds.move_to_seeder(api,ident)['state']=='requested'
+    policy={'ratio_action':'automatic','ratio_limit':2,'extra_seed_hours':0}
+    assert ds.move_to_seeder(api,ident,policy)['state']=='requested'
     target = str(seed/('Old release-'+ident))
     assert calls[-1]==('torrents/setLocation',{'hashes':ident,'location':target})
     record = ds.read(ds.CONFIG/'download-storage.json',{})[ident]
@@ -304,3 +305,15 @@ def test_manual_move_uses_qbit_and_prevents_republication(tmp_path, monkeypatch)
     monkeypatch.setattr(ds,'retained_library',lambda:str(library))
     ds.publish_complete(api,[old])
     assert len([p for p,d in calls if p=='torrents/setLocation'])==1
+    from qbit_rpc import sync_share_limits
+    from green_credit import CreditLedger
+    old['state']='moving'
+    sync_share_limits(api)
+    assert not any(p=='torrents/setShareLimits' and d['hashes']==ident for p,d in calls)
+    old['state']='stalledUP'
+    sync_share_limits(api)
+    assert any(p=='torrents/setShareLimits' and d['hashes']==ident and d['shareLimitAction']=='RemoveWithContent' for p,d in calls)
+    assert 'manual_seed_policy' not in ds.read(ds.CONFIG/'download-storage.json',{})[ident]
+    with CreditLedger().transaction() as ledger:
+        assert ledger.entries[ident]['adaptive_seeding']
+        assert ledger.entries[ident]['target']==2

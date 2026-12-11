@@ -411,7 +411,7 @@ def seeder_state(row, record, root):
     return 'library'
 
 
-def move_to_seeder(api, ident):
+def move_to_seeder(api, ident, policy=None):
     from conversion import checked, safe_relative
     from library_conversion import ledger
     from merge_media import buffered_in_use
@@ -449,6 +449,8 @@ def move_to_seeder(api, ident):
             raise ValueError('Målmappen i Seeder er optaget. Kontrollér flytningen i qBittorrent.')
         record = {**record, 'stage':record.get('stage', str(destination)), 'target':str(source),
                   'published':True, 'manual_seed_target':str(destination)}
+        if policy is not None:
+            record['manual_seed_policy'] = policy
         for key in keys:
             entries[key] = record
         # Persist intent before the asynchronous call so a timeout/restart cannot

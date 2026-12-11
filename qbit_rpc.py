@@ -104,13 +104,32 @@ def sync_share_limits(api=None):
         confirm_deletions(rows)
         normalize_forced_downloads(api, rows)
         prioritize_rss_downloads(api,rows)
-        credits=[ledger.update(row) for row in rows]
+        # Keep the previous removal rule from firing while qBittorrent moves
+        # the files. A persisted policy also survives an app or worker restart.
+        from download_storage import read as storage_read, CONFIG as storage_config, transaction
+        storage_records=storage_read(storage_config/'download-storage.json',{})
+        pending=[r for r in rows if storage_records.get(r['hash'],{}).get('manual_seed_policy')]
+        from download_storage import seeder_state, download_root
+        for row in pending:
+            if seeder_state(row,storage_records[row['hash']],download_root())!='seeded':
+                continue
+            with transaction() as entries:
+                record=entries.get(row['hash'],{})
+                if seeder_state(row,record,download_root())!='seeded':
+                    continue
+                policy=record['manual_seed_policy']
+                ledger.update(row)
+                apply_seeding_policy(api,ledger,row,policy,policy['extra_seed_hours'])
+                for key in ('hash','infohash_v1','infohash_v2'):
+                    if row.get(key) in entries: entries[row[key]].pop('manual_seed_policy',None)
+        # Re-read native share actions on the next poll before enforcing them.
+        pending_hashes={r['hash'] for r in pending}
+        active_rows=[r for r in rows if r['hash'] not in pending_hashes]
+        credits=[ledger.update(row) for row in active_rows]
         ledger.save()
         # Stop before publishing can start an asynchronous file move.
-        from download_storage import read as storage_read, CONFIG as storage_config
-        storage_records=storage_read(storage_config/'download-storage.json',{})
         holds=set(storage_read(Path('/rpc/prewarning-holds.json'),[]))
-        eligible=[(row,credit) for row,credit in zip(rows,credits)
+        eligible=[(row,credit) for row,credit in zip(active_rows,credits)
                   if not any(row.get(key) in holds for key in ('hash','infohash_v1','infohash_v2'))]
         for row,credit in eligible:
             converting=any(storage_records.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2'))
@@ -120,7 +139,7 @@ def sync_share_limits(api=None):
         storage_errors = publish_complete(api, rows)
         from library_conversion import reconcile as reconcile_library
         storage_errors += reconcile_library(api, rows)
-        for row in rows:
+        for row in active_rows:
             apply_limits(api,row)
         for row,credit in eligible:
             converting=any(storage_records.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2'))
@@ -141,6 +160,23 @@ def apply_limits(api,row,action=None):
         api('torrents/setShareLimits',{'hashes':row['hash'],'ratioLimit':-1,
             'seedingTimeLimit':-1,'inactiveSeedingTimeLimit':-1,
             'shareLimitAction':action or row.get('share_limit_action') or 'Stop'})
+
+
+def apply_seeding_policy(api, ledger, row, policy, extra, change_action=True):
+    entry=ledger.entries[row['hash'].lower()]
+    entry['target']=policy['ratio_limit']
+    if change_action:
+        entry['ratio_only']=policy['ratio_action']=='delete_ratio'
+        entry['adaptive_seeding']=policy['ratio_action']=='automatic'
+        entry['stop_on_complete']=policy['ratio_action']=='stop_keep'
+        entry['seed_minutes']=policy.get('seed_minutes')
+        if policy['ratio_action']!='automatic':
+            entry.pop('upload_potential',None)
+    if extra is not None:
+        entry['extra_seed_hours']=extra
+    ledger.save()
+    selected=('RemoveWithContent' if policy['ratio_action'] not in ('keep','stop_keep') else 'Stop') if change_action else None
+    apply_limits(api,row,action=selected)
 
 
 def initial_managed_ratio(hashes,target,ratio_only=False,adaptive=False,stop_on_complete=False,seed_minutes=None):
@@ -302,7 +338,7 @@ def execute(action, data):
     if action == 'library-move-to-seeder':
         from download_storage import move_to_seeder
         with CreditLedger().transaction():
-            return move_to_seeder(call, data['hash'])
+            return move_to_seeder(call, data['hash'], data.get('policy'))
     if action == 'status':
         from download_storage import seeder_state, download_root
         library_root = download_root()
@@ -321,8 +357,9 @@ def execute(action, data):
                             'stop_on_complete':False,'extra_seed_hours':0,'seed_minutes':None}
                 storage_record = next((storage_entries[row[k]] for k in ('hash','infohash_v1','infohash_v2')
                                        if row.get(k) in storage_entries), {})
+                state=seeder_state(row,storage_record,library_root)
                 torrents.append({**{k:row.get(k) for k in fields},**credit,
-                    'seeder_state':seeder_state(row, storage_record, library_root),
+                    'seeder_state':'moving' if state=='seeded' and storage_record.get('manual_seed_policy') else state,
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
                     'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
         return {'torrents':torrents,
@@ -434,19 +471,7 @@ def execute(action, data):
             existing=ledger.update(rows[0])
             if policy['ratio_action']=='delete_time' and (rss_download(rows[0]) or not (existing.get('seed_minutes') or data.get('saved_original'))):
                 raise ValueError('Seed i X min kan kun vælges ved manuel tilføjelse.')
-            ledger.entries[ident.lower()]['target']=ratio
-            if 'ratio_action' in data:
-                ledger.entries[ident.lower()]['ratio_only']=policy['ratio_action']=='delete_ratio'
-                ledger.entries[ident.lower()]['adaptive_seeding']=policy['ratio_action']=='automatic'
-                ledger.entries[ident.lower()]['stop_on_complete']=policy['ratio_action']=='stop_keep'
-                ledger.entries[ident.lower()]['seed_minutes']=policy.get('seed_minutes')
-                if policy['ratio_action']!='automatic':
-                    ledger.entries[ident.lower()].pop('upload_potential',None)
-            if extra is not None:
-                ledger.entries[ident.lower()]['extra_seed_hours']=extra
-            ledger.save()
-            selected=('RemoveWithContent' if policy['ratio_action'] not in ('keep','stop_keep') else 'Stop') if 'ratio_action' in data else None
-            apply_limits(call,rows[0],action=selected)
+            apply_seeding_policy(call, ledger, rows[0], policy, extra, 'ratio_action' in data)
     elif action in ('start','stop','delete','delete-files'):
         if not re.fullmatch(r'[a-fA-F0-9]{40}|[a-fA-F0-9]{64}', data.get('hash','')):
             raise ValueError('Invalid hash')

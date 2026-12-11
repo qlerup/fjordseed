@@ -770,7 +770,16 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
         if not isinstance(payload,dict) or type(payload.get('confirm_early_stop',False)) is not bool:
             return jsonify(error='Ugyldig bekræftelse.'),400
         if action=='move-to-seeder':
-            return invoke('library-move-to-seeder', {'hash':ident.lower()})
+            move={'hash':ident.lower()}
+            if 'ratio_action' in payload:
+                try:
+                    policy=share_policy(payload, manual=True)
+                    if policy['ratio_limit']<1: raise ValueError('Målratio skal være mindst 1.')
+                    policy['extra_seed_hours']=extra_seed_hours(payload.get('extra_seed_hours',0))
+                except ValueError as exc:
+                    return jsonify(error=str(exc)),400
+                move['policy']=policy
+            return invoke('library-move-to-seeder', move)
         if action=='ratio':
             try:
                 policy=share_policy({key:payload[key] for key in ('ratio_limit','ratio_action','seed_minutes') if key in payload}, manual=True)
