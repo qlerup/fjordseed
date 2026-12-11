@@ -28,6 +28,13 @@
   feedback.id=id+'-custom-error';feedback.hidden=true;feedback.setAttribute('role','alert');
   trigger.append(value);select.before(wrapper);wrapper.append(name,select,trigger,list,feedback);
   select.classList.add('custom-native-select');select.tabIndex=-1;select.setAttribute('aria-hidden','true');
+  for(const labelElement of labels){
+   labelElement.addEventListener('click',event=>{
+    if(wrapper.contains(event.target)||event.target.closest('button,input,select,textarea,a'))return;
+    event.preventDefault();
+    trigger.focus();
+   });
+  }
   let signature='', search='', searchAt=0;
   const options=()=>[...select.options].filter(option=>!option.hidden&&!option.parentElement.hidden);
   const disabled=option=>option.disabled||option.parentElement.disabled;
