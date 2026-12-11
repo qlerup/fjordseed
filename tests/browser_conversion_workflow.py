@@ -57,7 +57,7 @@ with tempfile.TemporaryDirectory() as folder:
    page.goto(f'http://127.0.0.1:{server.server_port}/#conversion')
    for width in (1440,390,320):
     page.set_viewport_size({'width':width,'height':1000});expect(page.locator('#cw-cards')).to_be_visible()
-    assert page.locator('.cw-card').count()==4
+    assert page.locator('#cw-cards .cw-card').count()==6
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     page.screenshot(path=str(artifacts/f'{theme}-cards-{width}.png'),full_page=True)
    page.locator('[data-mode=full]').click();expect(page.locator('.cw-film')).to_have_count(3)

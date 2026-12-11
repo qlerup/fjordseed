@@ -784,8 +784,10 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                 data['ratio_action']=policy['ratio_action']
                 if 'seed_minutes' in policy:
                     data['seed_minutes']=policy['seed_minutes']
+            if payload.get('saved_original') is True: data['saved_original']=True
             return invoke(action,data)
         data={'hash':ident,'confirm_early_stop':payload.get('confirm_early_stop',False)}
+        if payload.get('saved_original') is True: data['saved_original']=True
         if action=='delete':
             if type(payload.get('delete_files',False)) is not bool:
                 return jsonify(error='Vælg om downloadede filer skal slettes.'),400

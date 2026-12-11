@@ -391,6 +391,17 @@ def publish_complete(api, rows):
     return errors
 
 
+def is_saved_original(row, entries):
+    record = next((entries[key] for key in (row.get('hash'), row.get('infohash_v1'), row.get('infohash_v2'))
+                   if key in entries), {})
+    stage = PurePosixPath(record.get('stage') or '.')
+    return bool(record.get('library_replaced') and record.get('published')
+                and not (record.get('files_deleted') or record.get('convert'))
+                and PurePosixPath('/downloads/Seeder') in stage.parents and '..' not in stage.parts
+                and stage == PurePosixPath(row.get('save_path') or '.')
+                and row.get('state') not in ('moving', 'missingFiles', 'error'))
+
+
 def moving_progress(row, entries):
     """Best-effort estimate; qBittorrent does not expose native move progress."""
     record = next((entries.get(row.get(k)) for k in ('hash','infohash_v1','infohash_v2')

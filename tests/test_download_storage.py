@@ -254,3 +254,20 @@ def test_usage_measures_filesystem_without_scanning_directories(tmp_path,monkeyp
     disk.assert_called_once_with(tmp_path)
     disk.return_value=SimpleNamespace(total=1000,used=750,free=200)
     assert storage_browser.usage(tmp_path)['reserved_bytes']==50
+
+def test_saved_original_requires_current_seeding_location(tmp_path, monkeypatch):
+    from qbit_rpc import check_original_action
+    stage = '/downloads/Seeder/Film-12345678'
+    torrent = row(stage, infohash_v2='b'*64)
+    record = {'library_replaced': True, 'published': True, 'stage': stage}
+    entries = {torrent['infohash_v2']: record}
+    monkeypatch.setattr(ds, 'CONFIG', tmp_path)
+    (tmp_path/'download-storage.json').write_text(json.dumps(entries))
+    assert ds.is_saved_original(torrent, entries)
+    check_original_action({'saved_original': True}, torrent)
+    for location in ('/downloads/Behold/Film', '/downloads/Seeder-old/Film', '/downloads/Seeder/../Behold'):
+        assert not ds.is_saved_original(row(location), {'a'*40: {**record, 'stage': location}})
+        with pytest.raises(ValueError):
+            check_original_action({'saved_original': True}, {**torrent, 'save_path': location})
+    for change in ({'files_deleted': True}, {'convert': True}, {'published': False}):
+        assert not ds.is_saved_original(torrent, {'a'*40: {**record, **change}})

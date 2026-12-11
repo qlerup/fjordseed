@@ -251,6 +251,13 @@ def call(path, data=None, files=None, *, client=None):
         raise
 
 
+def check_original_action(data, row):
+    if data.get('saved_original'):
+        from download_storage import CONFIG, read, is_saved_original
+        if not is_saved_original(row, read(CONFIG/'download-storage.json', {})):
+            raise ValueError('Originalen er ikke længere tilgængelig i Seeder. Opdater oversigten.')
+
+
 def execute(action, data):
     prefs = call('app/preferences').json()
     if prefs.get('current_network_interface') != 'tun0' or prefs.get('upnp') is not False:
@@ -293,7 +300,7 @@ def execute(action, data):
         stats=call('sync/maindata?rid=0').json().get('server_state',{})
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
     if action == 'status':
-        from download_storage import moving_progress, read as storage_read, CONFIG as storage_config
+        from download_storage import is_saved_original, moving_progress, read as storage_read, CONFIG as storage_config
         storage_entries = storage_read(storage_config/'download-storage.json', {})
         fields = ('hash','name','size','progress','dlspeed','upspeed','state','ratio','num_seeds','num_leechs','num_complete','num_incomplete','eta',
                   'ratio_limit','share_limit_action','infohash_v1','infohash_v2','completed','tags',
@@ -308,7 +315,7 @@ def execute(action, data):
                             'stop_on_complete':False,'extra_seed_hours':0,'seed_minutes':None}
                 torrents.append({**{k:row.get(k) for k in fields},**credit,
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
-                    **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
+                    'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
         return {'torrents':torrents,
                 'download_queue':download_queue_summary(rows),
                 'transfer':call('transfer/info').json(), 'port':prefs['listen_port'],
@@ -409,8 +416,9 @@ def execute(action, data):
             rows=call('torrents/info?hashes='+ident).json()
             if len(rows)!=1 or rows[0].get('hash','').lower()!=ident.lower():
                 raise ValueError('Torrent not found')
+            check_original_action(data, rows[0])
             existing=ledger.update(rows[0])
-            if policy['ratio_action']=='delete_time' and (rss_download(rows[0]) or not existing.get('seed_minutes')):
+            if policy['ratio_action']=='delete_time' and (rss_download(rows[0]) or not (existing.get('seed_minutes') or data.get('saved_original'))):
                 raise ValueError('Seed i X min kan kun vælges ved manuel tilføjelse.')
             ledger.entries[ident.lower()]['target']=ratio
             if 'ratio_action' in data:
@@ -436,6 +444,7 @@ def execute(action, data):
                 rows=call('torrents/info?hashes='+data['hash']).json()
                 if len(rows)!=1 or rows[0].get('hash','').lower()!=data['hash'].lower():
                     raise ValueError('Torrent not found')
+                check_original_action(data, rows[0])
                 credit=ledger.update(rows[0])
             requirement=stop_requirement({**rows[0],**credit})
             if not requirement['seeding_requirement_met'] and data.get('confirm_early_stop') is not True:

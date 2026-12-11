@@ -5,7 +5,14 @@
  <button type="button" class="cw-card" data-mode="audio"><span class="cw-card-icon" aria-hidden="true">♫</span><strong>Kun lyd</strong><span>Vælg lydsprog og tilføj AC3 eller E-AC3. Videoen kopieres uden ny komprimering.</span><b>Vælg lyd →</b></button>
  <button type="button" id="st-open" class="cw-card"><span class="cw-card-icon" aria-hidden="true">文</span><strong>AI-oversættelse</strong><span>Oversæt SRT og PGS til nye sprog med samme timing. Vælg sprog for hver film.</span><b>Vælg undertekster →</b></button>
  <button type="button" id="mt-open" class="cw-card"><span class="cw-card-icon" aria-hidden="true">⇄</span><strong>Flet spor fra to filer</strong><span>Tilføj lydspor og undertekster fra en anden filmfil. Vælg, hvilke originale spor du vil beholde, og bevar Atmos uden genkodning.</span><b>Vælg to filer →</b></button>
+ <button type="button" id="originals-open" class="cw-card"><span class="cw-card-icon" aria-hidden="true">▤</span><strong>Gemte originaler</strong><span>Se originalerne i Seeder, og vælg, hvor længe de skal seedes.</span><b>Vis originaler →</b></button>
 </div>
+<section id="originals-panel" hidden aria-labelledby="originals-title">
+ <button type="button" id="originals-back" class="quiet">← Alle konverteringer</button>
+ <h2 id="originals-title">Gemte originaler</h2>
+ <p class="muted">Valget gælder alle originalfiler i den valgte torrent. Den konverterede film bliver i FjordFlix og Plex.</p>
+ <div id="originals-list" class="cw-films"></div>
+</section>
 {% include '_merge_tracks.html' %}
 {% include '_subtitle_translation.html' %}
 <section id="cw-library" hidden aria-labelledby="cw-title">
