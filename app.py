@@ -605,7 +605,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                             raise ValueError('RSS-feedet skal høre til den valgte tracker.')
                         if validated['enabled'] and not trackers.badge_ready(tracker['id']):
                             raise ValueError('Trackerens API-adgang skal være aktiv, før feedet kan startes med badgekrav.')
-                ident=rss.save(merged)
+                ident=rss.save(merged, explicit_start=bool(data.get('download_from')))
                 sync_feed_changes()
                 return {'ok':True,'id':ident}
         except ValueError as exc:

@@ -145,8 +145,10 @@ def _gate_rpc(action,data,api,root,since):
 
     def after_resume(article):
         stamp=article_timestamp(article.get('date'))
+        # A saved feed date permits catch-up across app and VPN restarts.
+        recovery_cutoff = None if feed.get('download_from') else since
         return all(cutoff is None or (stamp is not None and stamp>=cutoff)
-                   for cutoff in (since,history.get('resumed_after')))
+                   for cutoff in (recovery_cutoff, history.get('resumed_after')))
 
     now=time.time()
     if pending and (pending['revision']!=data['revision'] or not 0<=now-pending['created_at']<600

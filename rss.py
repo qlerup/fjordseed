@@ -196,7 +196,7 @@ class Rss:
             atomic(self.root/'rss-storage-limit.json', json.dumps(config))
         return config
 
-    def save(self,data):
+    def save(self,data, *, explicit_start=False):
         if not isinstance(data,dict):
             raise ValueError('Ugyldigt RSS-feed.')
         ident=data.get('id','')
@@ -224,7 +224,7 @@ class Rss:
                 preset=next((p for p in presets if title_key(p.get('name',''))==title_key(data.get('name',''))),{})
                 if preset:data={**data,'history_sources':preset['sources']}
             feed=validate_feed(data)
-            if existing and not existing['enabled'] and feed['enabled']:
+            if existing and not existing['enabled'] and feed['enabled'] and not explicit_start:
                 # Reactivation starts a fresh window, preserving a later user date.
                 now=time.time()
                 if (article_timestamp(feed.get('download_from')) or 0)<now:

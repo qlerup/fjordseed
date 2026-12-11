@@ -95,8 +95,21 @@ def resolve(invoke,candidate):
     return invoke('rss_resolve',token=candidate['token'],hashes=candidate['meta']['hashes'],approved=True)
 
 
+def test_saved_date_catches_up_after_restart_without_duplicates(gate):
+    invoke,calls,fetched,articles,_,_=gate
+    cutoff=rss.article_timestamp('2026-10-10T12:00:00Z')
+    for _ in range(2):
+        candidate=invoke('rss_prepare',since=cutoff)
+        invoke('rss_resolve',since=cutoff,token=candidate['token'],hashes=candidate['meta']['hashes'],approved=True)
+    assert invoke('rss_prepare',since=cutoff)=={}
+    assert fetched==['https://tracker.example/3','https://tracker.example/4']
+    assert sum(path=='torrents/add' for path,_ in calls)==2
+
+
+@pytest.mark.parametrize('gate',[{'download_from':None}],indirect=True)
 def test_recovery_discards_prepared_backlog_and_admits_new_articles(gate):
-    invoke,calls,fetched,_,_,_=gate
+    invoke,calls,fetched,articles,_,_=gate
+    del articles[:3]
     old=invoke('rss_prepare')
     cutoff=rss.article_timestamp('2026-10-08T12:00:00Z')
 
@@ -363,6 +376,14 @@ def test_manual_reactivation_advances_start_and_survives_restart(tmp_path, monke
     monkeypatch.setattr(rss.time, 'time', lambda: now+3600)
     store.save({**saved,'name':'Renamed'})
     assert store.entries()[0]['download_from']==saved['download_from']
+
+
+def test_enabling_in_editor_preserves_explicit_backfill_date(tmp_path):
+    store=rss.Rss(tmp_path,tmp_path/'downloads')
+    data=feed(enabled=False);data.pop('id')
+    store.save(data)
+    store.save({**store.entries()[0],'enabled':True}, explicit_start=True)
+    assert store.entries()[0]['download_from']==START
 
 
 def test_manual_reactivation_invalidates_prepared_candidate(gate, monkeypatch):
