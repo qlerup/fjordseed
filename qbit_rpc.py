@@ -335,6 +335,9 @@ def execute(action, data):
         # Once per ten minutes, independently of whether the browser is open.
         stats=call('sync/maindata?rid=0').json().get('server_state',{})
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
+    if action == 'library-create-retained-folder':
+        from download_storage import create_retained_folder
+        return create_retained_folder(data.get('name'))
     if action == 'library-retained-folders':
         from download_storage import retained_folders
         return retained_folders()

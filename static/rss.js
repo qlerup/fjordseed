@@ -247,7 +247,7 @@ function rssShowStep(seeding){
  $('#rss-form-title').textContent=seeding?'Seeding og filer':($('#rss-id').value?'Rediger RSS-feed':'Tilføj RSS-feed');
  if(seeding){
   const folder=$('#rss-folder').value.trim(),select=$('#rss-retained');
-  if(folder && !select.value){
+  if(folder && !select.value && $('#rss-id').value && folder===$('#rss-folder').dataset.saved){
    if(![...select.options].some(o=>o.value===folder)){
     const option=new Option(folder,folder);option.dataset.feedFolder='true';select.add(option,select.lastElementChild);
    }
@@ -263,7 +263,7 @@ function openRssForm(feed=null){
   rssTitleFilters={include:[...(feed.title_include||[])],exclude:[...(feed.title_exclude||[])]};updateRssFilterSummary();
   $('#rss-id').value=feed.id;$('#rss-name').value=feed.name;$('#rss-url').required=false;$('#rss-url-status').hidden=false;
   showRssMaxSize(feed.max_size_bytes);
-  $('#rss-url').placeholder='Gemt adresse — indtast kun for at udskifte';$('#rss-folder').value=feed.folder;
+  $('#rss-url').placeholder='Gemt adresse — indtast kun for at udskifte';$('#rss-folder').value=feed.folder;$('#rss-folder').dataset.saved=feed.folder;
   $('#rss-convert').checked=!!feed.convert;$('#rss-ratio').value=feed.ratio_limit;$('#rss-action').value=feed.ratio_action;$('#rss-enabled').checked=feed.enabled;
   document.querySelectorAll('[name=rss-badge]').forEach(e=>e.checked=(feed.required_badges||[]).includes(e.value));
   $('#rss-start').value=feed.download_from?'custom':'all';
@@ -436,7 +436,7 @@ $('#rss-form').onsubmit=async e=>{
  try{
   const start=$('#rss-start').value==='all'?null:new Date($('#rss-start-date').value).toISOString();
   await api('/api/rss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   require_retained_folder:true,id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)?retainedValue('rss'):$('#rss-folder').value,
+   require_retained_folder:true,create_retained_folder:$('#rss-retained').value==='/new',id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)?retainedValue('rss'):$('#rss-folder').value,
    convert:$('#rss-convert').checked,ratio_limit:$('#rss-ratio').value,ratio_action:$('#rss-action').value,
    download_from:start,enabled:$('#rss-enabled').checked,required_badges:selectedRssBadges(),
    max_size_bytes:rssMaxSize(),

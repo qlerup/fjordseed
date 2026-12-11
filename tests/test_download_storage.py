@@ -326,7 +326,13 @@ def test_retained_folder_choices_and_new_download():
     (root/'Seeder').mkdir()
     (root/'.incomplete').mkdir()
     ds.prepare(['b'*40], name='Release')
-    assert set(ds.retained_folders()['folders']) == {'Familie', 'Movie', 'Series'}
+    assert set(ds.retained_folders()['folders']) == {'Movie', 'Series'}
+    existing = root/'Familie'/'existing.mkv'
+    existing.write_bytes(b'original')
+    ds.create_retained_folder('Familie')
+    ds.create_retained_folder('Familie')
+    assert existing.read_bytes() == b'original'
+    assert ds.retained_folders()['folders'].count('Familie') == 1
     for folder in ('../escape', 'nested/subdir', 'Seeder', 'Originals', 'Release'):
         with pytest.raises(ValueError):
             ds.prepare(['a'*40], name='Filmnavn', retained=folder)
@@ -357,4 +363,5 @@ def test_sort_existing_with_qbittorrent_and_keep_policy(tmp_path, seeded):
     torrent['save_path'] = str(target)
     assert ds.publish_complete(api, [torrent]) == []
     assert ds.move_to_seeder(api, torrent['hash'], retained='Film')['state'] == 'sorted'
+    assert 'Film' in ds.retained_folders()['folders']
     assert all(call.args[0] != 'torrents/setShareLimits' for call in api.call_args_list)

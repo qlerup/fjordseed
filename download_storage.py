@@ -226,16 +226,36 @@ def retained_folder(name, root, occupied):
     return path
 
 
+def register_retained_folder(path):
+    """Called under the storage transaction after validating the destination."""
+    path.mkdir(exist_ok=True)
+    registry = CONFIG/'retained-folders.json'
+    roots = read(registry, {})
+    names = roots.setdefault(str(path.parent), [])
+    if path.name not in names:
+        names.append(path.name)
+        atomic(registry, json.dumps(roots))
+
+
+def create_retained_folder(name):
+    with transaction() as entries:
+        path = retained_folder(name, download_root(), occupied_release_paths(entries))
+        register_retained_folder(path)
+    return {'ok':True}
+
+
 def retained_folders():
     root = download_root()
     entries = read(CONFIG/'download-storage.json', {})
     occupied = occupied_release_paths(entries)
     names = {'Movie', 'Series'}
-    names.update(p.name for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+    registered = read(CONFIG/'retained-folders.json', {}).get(str(root), [])
     folders = []
-    for name in sorted(names, key=str.casefold):
+    for name in sorted(names.union(registered), key=str.casefold):
         try:
-            retained_folder(name, root, occupied)
+            path = retained_folder(name, root, occupied)
+            if name not in names and not path.is_dir():
+                continue
         except ValueError:
             continue
         folders.append(name)
@@ -253,7 +273,7 @@ def prepare(hashes, folder='', name='', convert=False, retained=''):
         if record is None:
             if retained:
                 target = retained_folder(retained, root, occupied_release_paths(entries))
-                target.mkdir(exist_ok=True)
+                register_retained_folder(target)
             if convert:
                 from conversion import require_enabled
                 require_enabled()
@@ -490,12 +510,13 @@ def move_to_seeder(api, ident, policy=None, retained=None):
             root = download_root()
             folder = retained_folder(retained, root, occupied_release_paths(entries))
             if source.parent == folder:
+                register_retained_folder(folder)
                 return {'ok':True, 'state':'sorted'}
             if (folder == source or (folder.is_relative_to(source) and source != root)
                     or any(path.is_relative_to(folder) for path in paths)):
                 raise ValueError('Målmappen ligger i torrentens egen mappe.')
             destination = migration_target(folder, row['name'], entries)
-            folder.mkdir(exist_ok=True)
+            register_retained_folder(folder)
             if row.get('auto_tmm'):
                 api('torrents/setAutoManagement', {'hashes':ident, 'enable':'false'})
             # The normal publisher creates the marker, retries setLocation and

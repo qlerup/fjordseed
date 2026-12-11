@@ -608,6 +608,9 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                             raise ValueError('RSS-feedet skal høre til den valgte tracker.')
                         if validated['enabled'] and not trackers.badge_ready(tracker['id']):
                             raise ValueError('Trackerens API-adgang skal være aktiv, før feedet kan startes med badgekrav.')
+                if (data.get('create_retained_folder') is True and not validated['convert']
+                        and validated['ratio_action'] in ('keep','stop_keep')):
+                    runtime.rpc('library-create-retained-folder', {'name':validated['folder']})
                 ident=rss.save(merged, explicit_start=bool(data.get('download_from')))
                 sync_feed_changes()
                 return {'ok':True,'id':ident}
