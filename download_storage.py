@@ -207,7 +207,42 @@ def download_name(name):
     return name
 
 
-def prepare(hashes, folder='', name='', convert=False):
+def occupied_release_paths(entries):
+    return {str(record[key]).casefold() for record in entries.values()
+            for key in ('target', 'stage', 'manual_seed_target') if record.get(key)}
+
+
+def retained_folder(name, root, occupied):
+    from conversion import checked
+    if (not isinstance(name, str) or not name or len(name.encode('utf-8')) > 100
+            or name.startswith('.') or name != download_name(name)
+            or name.casefold() in {'seeder', 'originals', 'seedingmappe'}):
+        raise ValueError('Vælg et gyldigt mappenavn i Behold.')
+    path = checked(root/name)
+    if str(path).casefold() in occupied:
+        raise ValueError('Mappen tilhører en torrent.')
+    if path.exists() and not path.is_dir():
+        raise ValueError('Navnet bruges allerede af en fil.')
+    return path
+
+
+def retained_folders():
+    root = download_root()
+    entries = read(CONFIG/'download-storage.json', {})
+    occupied = occupied_release_paths(entries)
+    names = {'Film', 'Serier'}
+    names.update(p.name for p in root.iterdir() if p.is_dir() and not p.is_symlink())
+    folders = []
+    for name in sorted(names, key=str.casefold):
+        try:
+            retained_folder(name, root, occupied)
+        except ValueError:
+            continue
+        folders.append(name)
+    return {'folders':folders}
+
+
+def prepare(hashes, folder='', name='', convert=False, retained=''):
     """Capture destination at add time, including across default-folder changes."""
     from rss import folder_path
     root = download_root()
@@ -216,6 +251,9 @@ def prepare(hashes, folder='', name='', convert=False):
         # A repeated add must never overwrite an existing destination or policy.
         record = next((entries[h] for h in hashes if h in entries), None)
         if record is None:
+            if retained:
+                target = retained_folder(retained, root, occupied_release_paths(entries))
+                target.mkdir(exist_ok=True)
             if convert:
                 from conversion import require_enabled
                 require_enabled()
@@ -324,12 +362,12 @@ def publish_complete(api, rows):
                 continue
             state = row.get('state', '')
             if (row.get('progress') != 1 or state not in {'uploading','stalledUP','forcedUP','stoppedUP','pausedUP','queuedUP'}
-                    or row.get('share_limit_action') not in ('Stop', 'Remove')):
+                    or (row.get('share_limit_action') not in ('Stop', 'Remove') and not (record and record.get('sorting')))):
                 continue
             current = str(row.get('save_path', '')).rstrip('/')
             # Only a connected, explicitly enabled library may adopt old downloads.
             # One migration at a time; native setLocation moves this torrent's files only.
-            if (library and not migration_busy and managed_directory(current)
+            if (library and not (record and record.get('sorting') and not record.get('published')) and not migration_busy and managed_directory(current)
                     and not PurePosixPath(current).is_relative_to(library)
                     and (not record or record.get('published') or current==record['stage'])):
                 try:
@@ -362,13 +400,15 @@ def publish_complete(api, rows):
                 for key, value in entries.items():
                     if value['stage'] == record['stage']:
                         value['published'] = True
+                        value.pop('sorting', None)
+                        value.pop('sort_source', None)
                 if record.get('cleanup_stage',True):
                     try:
                         Path(record['stage']).rmdir()
                     except OSError:
                         pass
                 continue
-            if current != record['stage']:
+            if current != record.get('sort_source', record['stage']):
                 errors.append('En torrent har skiftet placering; automatisk flytning er sat på pause.')
                 continue
             try:
@@ -394,6 +434,8 @@ def publish_complete(api, rows):
 def seeder_state(row, record, root):
     from library_conversion import STABLE
     current = Path(row.get('save_path') or '.')
+    if record.get('sorting') and not record.get('published'):
+        return 'moving'
     target = record.get('manual_seed_target')
     if target and current == Path(target):
         if row.get('state') in STABLE and row.get('progress') == 1:
@@ -411,7 +453,7 @@ def seeder_state(row, record, root):
     return 'library'
 
 
-def move_to_seeder(api, ident, policy=None):
+def move_to_seeder(api, ident, policy=None, retained=None):
     from conversion import checked, safe_relative
     from library_conversion import ledger
     from merge_media import buffered_in_use
@@ -423,9 +465,9 @@ def move_to_seeder(api, ident, policy=None):
         keys = [row[k] for k in ('hash','infohash_v1','infohash_v2') if row.get(k)]
         record = next((entries[k] for k in keys if k in entries), {})
         state = seeder_state(row, record, download_root())
-        if state in ('seeded', 'moving'):
+        if retained is None and state in ('seeded', 'moving'):
             return {'ok':True, 'state':state}
-        if state != 'library':
+        if state != 'library' and not (retained is not None and state == 'seeded' and not record.get('manual_seed_policy')):
             raise ValueError('Vælg en færdig torrent i biblioteket.')
         source = checked(row['save_path'])
         files = api('torrents/files?hash='+ident).json()
@@ -444,6 +486,24 @@ def move_to_seeder(api, ident, policy=None):
                 (j.get('hash') == ident or Path(j.get('source') or '.') in paths)
                 for j in read(ledger(), {}).values()):
             raise ValueError('Torrenten bruges af et aktivt mediejob.')
+        if retained is not None:
+            root = download_root()
+            folder = retained_folder(retained, root, occupied_release_paths(entries))
+            if source.parent == folder:
+                return {'ok':True, 'state':'sorted'}
+            if (folder == source or (folder.is_relative_to(source) and source != root)
+                    or any(path.is_relative_to(folder) for path in paths)):
+                raise ValueError('Målmappen ligger i torrentens egen mappe.')
+            destination = migration_target(folder, row['name'], entries)
+            folder.mkdir(exist_ok=True)
+            if row.get('auto_tmm'):
+                api('torrents/setAutoManagement', {'hashes':ident, 'enable':'false'})
+            # The normal publisher creates the marker, retries setLocation and
+            # acknowledges the new save path before exposing it to the library.
+            for key in keys:
+                entries[key] = {'stage':str(destination), 'target':str(destination), 'sort_source':str(source),
+                                'published':False, 'sorting':True, 'cleanup_stage':False}
+            return {'ok':True, 'state':'requested'}
         destination = checked(seeding_root()/(download_name(row['name'])+'-'+ident))
         if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
             raise ValueError('Målmappen i Seeder er optaget. Kontrollér flytningen i qBittorrent.')

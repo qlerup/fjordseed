@@ -496,8 +496,29 @@ function seedingExplanation(action,hours=50){
  if(action==='automatic')return goal+' Seeder videre efter målet, så længe beregningen viser ekstra uploadpotentiale. Når potentialet falder, fjernes torrenten og filerne.'+wait;
  return goal+' Derefter fjernes både torrenten og filerne.'+wait;
 }
+function retainedValue(prefix){
+ const select=$('#'+prefix+'-retained');
+ return select.value==='/new'?$('#'+prefix+'-retained-name').value.trim():select.value;
+}
+function retainedFields(prefix,visible){
+ const box=$('#'+prefix+'-retained-fields'),select=$('#'+prefix+'-retained'),input=$('#'+prefix+'-retained-name');
+ box.hidden=!visible;select.disabled=!visible;
+ const creating=visible&&select.value==='/new';
+ input.closest('label').hidden=!creating;input.disabled=!creating;input.required=creating;
+ select.onchange=()=>retainedFields(prefix,visible);
+ if(!visible||!box.closest('dialog').open||select.dataset.loaded)return;
+ select.dataset.loaded='true';
+ api('/api/retained-folders').then(({folders})=>{
+  const selected=select.value;
+  for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value))option.remove();
+  for(const name of folders)if(![...select.options].some(o=>o.value===name))select.add(new Option(name,name),select.lastElementChild);
+  if([...select.options].some(o=>o.value===selected))select.value=selected;
+  $('#'+prefix+'-retained-status').textContent='';
+ }).catch(e=>{delete select.dataset.loaded;$('#'+prefix+'-retained-status').textContent=e.message;});
+}
 function updateSeedingFields(prefix){
  const action=$('#'+prefix+'-action').value;const deleting=!['keep','stop_keep'].includes(action);
+ retainedFields(prefix,!deleting&&!$('#'+prefix+'-convert').checked);
  const timed=prefix==='ratio'&&action==='delete_time';
  if(prefix==='ratio'){$('#ratio-time-fields').hidden=!timed;$('#ratio-seed-minutes').disabled=!timed;$('#ratio-seed-minutes').required=timed;}
  $('#'+prefix+'-keep-info').textContent=seedingExplanation(action);
@@ -512,7 +533,7 @@ $('#ratio-action').onchange=()=>updateSeedingFields('ratio');
 updateSeedingFields('ratio');
 $('#ratio-dialog').addEventListener('cancel',e=>{if(window.TorrentBatch?.active?window.TorrentBatch.submitting:$('#ratio-save').disabled)e.preventDefault();});
 $('#ratio-back').onclick=()=>{$('#ratio-dialog').close();if(!window.TorrentBatch?.packaged)$('#add-dialog').showModal();};
-$('#ratio-form').onsubmit=async e=>{e.preventDefault();if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-save').disabled=false;$('#ratio-back').disabled=false;$('#ratio-dialog .close').disabled=false;}};
+$('#ratio-form').onsubmit=async e=>{e.preventDefault();if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-save').disabled=false;$('#ratio-back').disabled=false;$('#ratio-dialog .close').disabled=false;}};
 function openDeleteEditor(t,original=false){
  deleting=t;$('#delete-form').reset();$('#delete-name').textContent=t.name;
  $('#delete-choice').hidden=original;
@@ -548,7 +569,7 @@ function renderSeeder(){
  const normalize=name=>name.toLocaleLowerCase('da').replace(/[._-]+/g,' ');
  const words=normalize($('#seeder-search').value).split(/\s+/).filter(Boolean);
  const matches=torrents.filter(t=>words.every(word=>normalize(t.name).includes(word)));
- const signature=JSON.stringify(matches.map(t=>[t.hash,t.name,t.size,t.seeder_state]));
+ const signature=JSON.stringify(matches.map(t=>[t.hash,t.name,t.size,t.seeder_state,t.retained_folder]));
  $('#seeder-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!matches.length?'Ingen torrents matcher søgningen.':matches.length+' af '+torrents.length+' torrents';
  if(signature===seederListSignature)return;
  seederListSignature=signature;
@@ -556,12 +577,17 @@ function renderSeeder(){
  list.replaceChildren(...matches.map(t=>{
   const row=node('li'),info=node('div'),action=node('button','secondary');
   const state={library:'Bibliotek',moving:'Flytter',seeded:'Seeder'}[t.seeder_state];
-  info.append(node('strong','',t.name),node('small','muted',size(t.size)+' · '+state));
+  info.append(node('strong','',t.name),node('small','muted',size(t.size)+' · '+state+(t.retained_folder?' / '+t.retained_folder:'')));
   action.type='button';action.dataset.hash=t.hash;
   action.textContent=t.seeder_state==='seeded'?'Vælg seedingregel':t.seeder_state==='moving'?'Flytter…':'Flyt til Seeder';
   action.disabled=t.seeder_state==='moving';
   action.setAttribute('aria-label',action.textContent+' · '+t.name);
-  row.append(info,action);return row;
+  row.append(info,action);
+  if(t.seeder_state!=='moving'){
+   const sort=node('button','secondary','Flyt til mappe i Behold');
+   sort.type='button';sort.dataset.hash=t.hash;sort.dataset.sort='true';row.append(sort);
+  }
+  return row;
  }));
  if(focused)Array.from(list.querySelectorAll('button')).find(b=>b.dataset.hash===focused)?.focus({preventScroll:true});
 }
@@ -570,10 +596,28 @@ $('#seeder-list').onclick=async event=>{
  const button=event.target.closest('button[data-hash]');
  if(!button||button.disabled||!current?.ready||current.torrents_available===false)return;
  const torrent=current.torrents.find(t=>t.hash===button.dataset.hash);
+ if(button.dataset.sort && torrent){
+  const form=$('#sort-form');form.reset();form.dataset.hash=torrent.hash;
+  $('#sort-name').textContent=torrent.name;$('#sort-error').hidden=true;
+  $('#sort-retained').required=true;$('#sort-dialog').showModal();retainedFields('sort',true);return;
+ }
  if(torrent?.seeder_state==='seeded'){openRatioEditor(torrent,false,true);return;}
  if(torrent?.seeder_state!=='library')return;
  openRatioEditor(torrent,false,false,true);
 };
+$('#sort-dialog .close').onclick=()=>$('#sort-dialog').close();
+$('#sort-form').onsubmit=async event=>{
+ event.preventDefault();
+ const button=$('#sort-save');button.disabled=true;
+ try{
+  await api('/api/torrents/'+event.currentTarget.dataset.hash+'/sort-retained',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({retained:retainedValue('sort')})});
+  $('#sort-dialog').close();toast('Mappevalget er gemt.');await refresh();
+ }catch(e){error('#sort-error',e);}finally{button.disabled=false;}
+};
+for(const prefix of ['sort','rss','ratio']){
+ const select=$('#'+prefix+'-retained');
+ select.closest('dialog').addEventListener('close',()=>{delete select.dataset.loaded;});
+}
 let downloadFilter='all';
 function showView(focus=false){
  const requested=location.hash==='#settings'?'connection':location.hash.slice(1);

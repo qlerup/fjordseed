@@ -427,7 +427,7 @@ $('#rss-form').onsubmit=async e=>{
  try{
   const start=$('#rss-start').value==='all'?null:new Date($('#rss-start-date').value).toISOString();
   await api('/api/rss',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-   id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:$('#rss-folder').value,
+   id:$('#rss-id').value,name:$('#rss-name').value,url:$('#rss-url').value,folder:(!$('#rss-convert').checked&&['keep','stop_keep'].includes($('#rss-action').value)&&retainedValue('rss'))||$('#rss-folder').value,
    convert:$('#rss-convert').checked,ratio_limit:$('#rss-ratio').value,ratio_action:$('#rss-action').value,
    download_from:start,enabled:$('#rss-enabled').checked,required_badges:selectedRssBadges(),
    max_size_bytes:rssMaxSize(),

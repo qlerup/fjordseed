@@ -335,6 +335,15 @@ def execute(action, data):
         # Once per ten minutes, independently of whether the browser is open.
         stats=call('sync/maindata?rid=0').json().get('server_state',{})
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
+    if action == 'library-retained-folders':
+        from download_storage import retained_folders
+        return retained_folders()
+    if action == 'library-sort-retained':
+        from download_storage import move_to_seeder
+        if not isinstance(data.get('retained'), str) or not data['retained']:
+            raise ValueError('Vælg en mappe i Behold.')
+        with CreditLedger().transaction():
+            return move_to_seeder(call, data['hash'], retained=data['retained'])
     if action == 'library-move-to-seeder':
         from download_storage import move_to_seeder
         with CreditLedger().transaction():
@@ -358,7 +367,9 @@ def execute(action, data):
                 storage_record = next((storage_entries[row[k]] for k in ('hash','infohash_v1','infohash_v2')
                                        if row.get(k) in storage_entries), {})
                 state=seeder_state(row,storage_record,library_root)
-                torrents.append({**{k:row.get(k) for k in fields},**credit,
+                parent = Path(row.get('save_path') or '.').parent
+                folder = str(parent.relative_to(library_root)) if state == 'library' and parent.is_relative_to(library_root) and parent != library_root else ''
+                torrents.append({**{k:row.get(k) for k in fields},**credit,'retained_folder':folder,
                     'seeder_state':'moving' if state=='seeded' and storage_record.get('manual_seed_policy') else state,
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
                     'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
@@ -431,7 +442,7 @@ def execute(action, data):
                 if any(str(current.get(key,'')).lower() in hashes for key in ('hash','infohash_v1','infohash_v2')):
                     return {'ok':True,'already_present':True}
         from download_storage import prepare
-        options = {'savepath':prepare(meta['hashes'],name=meta.get('name',''),convert=convert), 'autoTMM':'false', 'stopped':'false', 'forceStart':'false',
+        options = {'savepath':prepare(meta['hashes'],name=meta.get('name',''),convert=convert,retained=data.get('retained','')), 'autoTMM':'false', 'stopped':'false', 'forceStart':'false',
                    'ratioLimit':initial_managed_ratio(meta['hashes'],seed_ratio(policy['ratio_limit']),ratio_only=policy['ratio_action']=='delete_ratio',adaptive=policy['ratio_action']=='automatic',stop_on_complete=policy['ratio_action']=='stop_keep',seed_minutes=policy.get('seed_minutes')),
                    'seedingTimeLimit':-1, 'inactiveSeedingTimeLimit':-1,
                    'shareLimitAction':'RemoveWithContent' if policy['ratio_action'] not in ('keep','stop_keep') else 'Stop'}

@@ -317,3 +317,44 @@ def test_manual_move_uses_qbit_and_prevents_republication(tmp_path, monkeypatch)
     with CreditLedger().transaction() as ledger:
         assert ledger.entries[ident]['adaptive_seeding']
         assert ledger.entries[ident]['target']==2
+
+
+
+def test_retained_folder_choices_and_new_download():
+    root = ds.download_root()
+    (root/'Familie').mkdir(parents=True)
+    (root/'Seeder').mkdir()
+    (root/'.incomplete').mkdir()
+    ds.prepare(['b'*40], name='Release')
+    assert set(ds.retained_folders()['folders']) == {'Familie', 'Serier', 'Film'}
+    for folder in ('../escape', 'nested/subdir', 'Seeder', 'Originals', 'Release'):
+        with pytest.raises(ValueError):
+            ds.prepare(['a'*40], name='Filmnavn', retained=folder)
+    ds.prepare(['a'*40], name='Filmnavn', retained='Børnefilm')
+    record = ds.read(ds.CONFIG/'download-storage.json', {})['a'*40]
+    assert Path(record['target']) == root/'Børnefilm'/'Filmnavn'
+    assert 'Børnefilm' in ds.retained_folders()['folders']
+
+
+@pytest.mark.parametrize('seeded', [False, True])
+def test_sort_existing_with_qbittorrent_and_keep_policy(tmp_path, seeded):
+    root = ds.download_root()
+    root.mkdir(exist_ok=True)
+    source = (tmp_path/'Seeder' if seeded else root)/'Release'
+    source.mkdir(parents=True)
+    torrent = row(str(source), name='Release', share_limit_action='RemoveWithContent')
+    if seeded:
+        with ds.transaction() as entries:
+            entries[torrent['hash']] = dict(stage=str(source), target=str(root/'Release'),
+                                            manual_seed_target=str(source), published=True)
+    def answer(endpoint, data=None):
+        return Mock(json=lambda: [torrent] if endpoint == 'torrents/info' else [{'name':'Film.mkv'}])
+    api = Mock(side_effect=answer)
+    ds.move_to_seeder(api, torrent['hash'], retained='Film')
+    target = root/'Film'/'Release'
+    assert ds.publish_complete(api, [torrent]) == []
+    api.assert_any_call('torrents/setLocation', {'hashes':torrent['hash'], 'location':str(target)})
+    torrent['save_path'] = str(target)
+    assert ds.publish_complete(api, [torrent]) == []
+    assert ds.move_to_seeder(api, torrent['hash'], retained='Film')['state'] == 'sorted'
+    assert all(call.args[0] != 'torrents/setShareLimits' for call in api.call_args_list)

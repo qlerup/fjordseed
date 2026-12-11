@@ -171,7 +171,7 @@
  async function submit(){
   if(!reviewing||submitting)return;
   const batch=pendingItems();if(!batch.length)return;
-  const policy={convert:String($('#ratio-convert').checked),ratio_limit:$('#ratio-limit').value,ratio_action:$('#ratio-action').value,seed_minutes:$('#ratio-seed-minutes').value};
+  const policy={retained:retainedValue('ratio'),convert:String($('#ratio-convert').checked),ratio_limit:$('#ratio-limit').value,ratio_action:$('#ratio-action').value,seed_minutes:$('#ratio-seed-minutes').value};
   submitting=true;stopPreviews();message('#ratio-error','');
   const controls=[...$('#ratio-form').querySelectorAll('input,select,button')].map(el=>({el,disabled:el.disabled}));controls.forEach(({el})=>el.disabled=true);
   try{

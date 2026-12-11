@@ -732,7 +732,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
             if not raw or raw[:1] != b'd':
                 return jsonify(error='Torrentfilen er ugyldig.'),400
             payload = {'torrent':base64.b64encode(raw).decode()}
-        response=app.make_response(invoke('add', {**payload, **policy,'convert':convert}))
+        response=app.make_response(invoke('add', {**payload, **policy,'convert':convert, **({'retained':request.form['retained']} if request.form.get('retained') and policy['ratio_action'] in ('keep','stop_keep') else {})}))
         if response.status_code<300:
             try:
                 meta=magnet_meta(magnet) if magnet else torrent_meta(raw)
@@ -741,6 +741,10 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                 # Magnet metadata can become available after the client starts.
                 pass
         return response
+
+    @app.get('/api/retained-folders')
+    def retained_folders():
+        return invoke('library-retained-folders', {})
 
     @app.post('/api/torrents/<ident>/refresh-metadata')
     def refresh_torrent_metadata(ident):
@@ -762,13 +766,15 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
 
     @app.post('/api/torrents/<ident>/<action>')
     def torrent_action(ident, action):
-        if action not in ('start','stop','delete','delete-files','ratio','conversion-retry','move-to-seeder') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
+        if action not in ('start','stop','delete','delete-files','ratio','conversion-retry','move-to-seeder','sort-retained') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
             return jsonify(error='Ugyldig handling.'),400
         payload=request.get_json(silent=True)
         if payload is None:
             payload={}
         if not isinstance(payload,dict) or type(payload.get('confirm_early_stop',False)) is not bool:
             return jsonify(error='Ugyldig bekræftelse.'),400
+        if action=='sort-retained':
+            return invoke('library-sort-retained', {'hash':ident.lower(), 'retained':payload.get('retained','')})
         if action=='move-to-seeder':
             move={'hash':ident.lower()}
             if 'ratio_action' in payload:
