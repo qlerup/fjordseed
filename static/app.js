@@ -400,7 +400,7 @@ function renderFlow(data){
  const icon=$('#flow-vpn-icon'),key=code||'unknown';
  if(icon.dataset.country!==key){icon.dataset.country=key;const content=code?node('img'):node('span','','VPN');if(code){content.src='/static/flags/'+code.toLowerCase()+'.svg';content.alt='';content.width=32;content.height=24;}icon.replaceChildren(content);}
 }
-function render(data){current=data;renderOriginals();renderFlow(data);$('#vpn-message').textContent=data.message;$('#vpn-badge').textContent=data.ready?'VPN aktiv':data.torrents_available===false?'Afventer status':'Blokeret';$('#vpn-badge').className='badge'+(data.ready?' ready':'');$('#new-torrent').disabled=false;$('#add-save').disabled=!data.ready||(addMethod==='file'&&window.TorrentBatch?.selecting);$('#stop').hidden=!data.enabled;$('#connect').textContent=data.enabled?'Gem VPN-valg':'Start seedbox';$('#dl').textContent=size(data.transfer?.dl_info_speed)+'/s';$('#ul').textContent=size(data.transfer?.up_info_speed)+'/s';$('#count').textContent=data.torrents.filter(t=>!t.rss_feed).length;$('#download-path').textContent='Downloadmappe: '+data.download_path;$('#qbit-version').textContent=data.version?'qBittorrent '+data.version:'qBittorrent inkluderet';renderPublicAddress(data);
+function render(data){current=data;renderOriginals();renderSeeder();renderFlow(data);$('#vpn-message').textContent=data.message;$('#vpn-badge').textContent=data.ready?'VPN aktiv':data.torrents_available===false?'Afventer status':'Blokeret';$('#vpn-badge').className='badge'+(data.ready?' ready':'');$('#new-torrent').disabled=false;$('#add-save').disabled=!data.ready||(addMethod==='file'&&window.TorrentBatch?.selecting);$('#stop').hidden=!data.enabled;$('#connect').textContent=data.enabled?'Gem VPN-valg':'Start seedbox';$('#dl').textContent=size(data.transfer?.dl_info_speed)+'/s';$('#ul').textContent=size(data.transfer?.up_info_speed)+'/s';$('#count').textContent=data.torrents.filter(t=>!t.rss_feed).length;$('#download-path').textContent='Downloadmappe: '+data.download_path;$('#qbit-version').textContent=data.version?'qBittorrent '+data.version:'qBittorrent inkluderet';renderPublicAddress(data);
  const select=$('#profile'),chosen=select.value||data.profile_id;const options=[node('option','','Vælg VPN')];options[0].value='';for(const p of data.profiles){const o=node('option','',p.name+(p.gateway_enabled?' · delt VPN, egen torrentport':p.relay_enabled?' · bruges til TCP':p.desired?' · egen torrent-VPN, startet':' · slukket'));o.value=p.id;o.disabled=p.relay_enabled&&!p.gateway_enabled;options.push(o);}if(data.profile_id&&!data.profiles.some(p=>p.id===data.profile_id)){const o=node('option','','Valgt VPN er ikke tilgængelig');o.value=data.profile_id;options.push(o);}select.replaceChildren(...options);select.value=chosen;renderDownloadLists(data,downloadFilter);renderDownloadSummary(data);$('#updated').textContent='Opdateret '+new Date().toLocaleTimeString('da-DK',{hour:'2-digit',minute:'2-digit'});}
 async function refresh(){
  if(busy||refreshing)return;
@@ -540,13 +540,48 @@ $('#delete-form').onsubmit=async e=>{
   $('#delete-dialog').close();await refresh();toast(choice==='files'?'Filerne er slettet. Torrenten er beholdt stoppet.':files?'Torrent og downloadede filer er slettet.':'Torrenten er fjernet. Downloadede filer er bevaret.');
  }catch(e){error('#delete-error',e);}finally{controls.forEach(control=>control.disabled=false);}
 };
+function renderSeeder(){
+ const panel=$('#seeder-view');
+ if(panel.hidden)return;
+ const select=$('#seeder-choice'),action=$('#seeder-action');
+ const available=current?.ready&&current.torrents_available!==false;
+ const torrents=available?current.torrents.filter(t=>t.seeder_state):[];
+ const options=torrents.map(t=>[t.hash,t.name+' · '+size(t.size)+' · '+({library:'Bibliotek',moving:'Flytter',seeded:'Seeder'}[t.seeder_state])]);
+ const signature=JSON.stringify(options);
+ if(select.dataset.items!==signature){
+  const previous=select.value;
+  select.replaceChildren(new Option('Vælg torrent',''),...options.map(([id,label])=>new Option(label,id)));
+  select.value=options.some(o=>o[0]===previous)?previous:'';
+  select.dataset.items=signature;
+ }
+ const torrent=torrents.find(t=>t.hash===select.value);
+ const seeded=torrent?.seeder_state==='seeded';
+ action.disabled=!torrent||torrent.seeder_state==='moving'||action.dataset.busy==='true';
+ action.textContent=seeded?'Vælg seedingregel':'Flyt til Seeder';
+ $('#seeder-detail').textContent=!available?'Afventer forbindelse til qBittorrent.':!torrents.length?'Ingen færdige torrents at vise.':!torrent?'':seeded?'Flytningen er færdig. Du kan nu vælge “Optimér upload · slet bagefter”.':torrent.seeder_state==='moving'?'qBittorrent flytter filerne.':'Den valgte udgave bliver fjernet fra biblioteket, når du flytter den.';
+}
+$('#seeder-choice').onchange=()=>{$('#seeder-message').textContent='';renderSeeder();};
+$('#seeder-action').onclick=async()=>{
+ const torrent=current?.torrents.find(t=>t.hash===$('#seeder-choice').value);
+ if(!torrent||!current.ready)return;
+ if(torrent.seeder_state==='seeded'){openRatioEditor(torrent,false,true);return;}
+ if(torrent.seeder_state!=='library')return;
+ const action=$('#seeder-action'),message=$('#seeder-message');
+ action.dataset.busy='true';renderSeeder();
+ try{
+  await api('/api/torrents/'+torrent.hash+'/move-to-seeder',{method:'POST'});
+  message.textContent='qBittorrent har modtaget flytningen af '+torrent.name+'.';
+  await refresh();
+ }catch(e){message.textContent=e.message;}
+ finally{action.dataset.busy='false';renderSeeder();}
+};
 let downloadFilter='all';
 function showView(focus=false){
  const requested=location.hash==='#settings'?'connection':location.hash.slice(1);
- const view=['overview','torrents','search','streaming','storage','connection','trackers','rss','conversion','appearance'].includes(requested)?requested:'overview';
+ const view=['overview','torrents','search','streaming','storage','connection','trackers','rss','conversion','seeder','appearance'].includes(requested)?requested:'overview';
  $('#search-view').hidden=view!=='search';
  const downloads=view==='torrents'||view==='rss';
- const settings=['connection','streaming','storage','trackers','conversion','appearance'].includes(view);
+ const settings=['connection','streaming','storage','trackers','conversion','seeder','appearance'].includes(view);
  $('#settings-tabs').hidden=!settings;
  $('#appearance-view').hidden=view!=='appearance';
  document.querySelectorAll('#settings-tabs a').forEach(link=>{
@@ -560,6 +595,8 @@ function showView(focus=false){
  const streaming=view==='streaming';$('#streaming-view').hidden=!streaming;$('#conversion-view').hidden=view!=='conversion';
  const vpn=view==='connection',trackers=view==='trackers',rss=view==='rss',storage=view==='storage';
  $('#storage-view').hidden=!storage;
+ $('#seeder-view').hidden=view!=='seeder';
+ if(view==='seeder')renderSeeder();
  // Keep the shared queue above the list it describes in each download view.
  $('#download-toolbar').after($('#download-queue'));
  $('#download-queue').hidden=view!=='torrents'&&!rss;
@@ -571,7 +608,8 @@ function showView(focus=false){
  if(overview){$('#breadcrumb').textContent='Seedbox / Oversigt';$('#page-title').textContent='Din seedbox i overblik';$('#page-description').textContent='Følg din VPN-forbindelse, dine trackerkonti og din udvikling over tid.';}
  if(view==='search'){$('#breadcrumb').textContent='Seedbox / Søg';$('#page-title').textContent='Find dit næste download';$('#page-description').textContent='Søg, vælg og hent direkte i FjordSeed.';}
  document.querySelectorAll('.nav').forEach(link=>{const active=link.hash==='#'+(settings?'settings':downloads?'torrents':view);link.classList.toggle('active',active);if(active)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
- if(settings){$('#breadcrumb').textContent='Seedbox / Indstillinger / '+({connection:'VPN-forbindelse',streaming:'Streaming',storage:'Lager og mapper',trackers:'Trackere',conversion:'Konvertering',appearance:'Tema'}[view]);$('#page-title').textContent='Indstillinger';}
+ if(settings){$('#breadcrumb').textContent='Seedbox / Indstillinger / '+({connection:'VPN-forbindelse',streaming:'Streaming',storage:'Lager og mapper',trackers:'Trackere',conversion:'Konvertering',seeder:'Seeder',appearance:'Tema'}[view]);$('#page-title').textContent='Indstillinger';}
+ if(view==='seeder')$('#page-description').textContent='Flyt færdige torrents og vælg, hvordan de skal seedes.';
  if(view==='appearance')$('#page-description').textContent='Dit tema, din stemning. Vælg udseende og bevægelse.';
  if(view==='conversion')$('#page-description').textContent='Vælg GPU-konvertering på serveren eller en tilsluttet pc.';
  if(downloads){$('#breadcrumb').textContent='Seedbox / Downloads';$('#page-title').textContent='Dine downloads';$('#page-description').textContent='Manuelle downloads og automatiske feeds. Samlet ét sted, gennem din VPN.';}
@@ -631,9 +669,9 @@ $('#originals-open').onclick=()=>{
 $('#originals-back').onclick=()=>{
  $('#originals-panel').hidden=true;$('#cw-cards').hidden=false;$('#originals-open').focus();
 };
-function openRatioEditor(t,original=false) {
+function openRatioEditor(t,original=false,inSeeder=false) {
  if(t.conversion_enabled){toast('Originalen beholdes indtil godkendt konvertering og ratio 1:1 eller 50 timers seeding.');return;}
- editingRatio=t;$('#edit-ratio-form').dataset.original=String(original);
+ editingRatio=t;$('#edit-ratio-form').dataset.inSeeder=String(inSeeder);$('#edit-ratio-form').dataset.original=String(original);
  $('#edit-ratio-name').textContent=t.name;
  $('#edit-ratio-limit').value=seedingProgress(t).target;
  $('#edit-extra-seed-hours').value=t.extra_seed_hours||0;
@@ -677,7 +715,7 @@ $('#edit-ratio-form').onsubmit=async event=>{
  event.preventDefault();if(!editingRatio)return;
  const button=$('#edit-ratio-save');button.disabled=true;$('#edit-ratio-error').hidden=true;
  try{
-  await api(`/api/torrents/${editingRatio.hash}/ratio`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({saved_original:$('#edit-ratio-form').dataset.original==='true',ratio_limit:Number($('#edit-ratio-limit').value),ratio_action:$('#edit-ratio-action').value,seed_minutes:Number($('#edit-seed-minutes').value),extra_seed_hours:Number($('#edit-extra-seed-hours').value)})});
+  await api(`/api/torrents/${editingRatio.hash}/ratio`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({in_seeder:$('#edit-ratio-form').dataset.inSeeder==='true',saved_original:$('#edit-ratio-form').dataset.original==='true',ratio_limit:Number($('#edit-ratio-limit').value),ratio_action:$('#edit-ratio-action').value,seed_minutes:Number($('#edit-seed-minutes').value),extra_seed_hours:Number($('#edit-extra-seed-hours').value)})});
   $('#edit-ratio-dialog').close();await refresh();toast('Seedingindstillingerne er opdateret.');
  }catch(e){error('#edit-ratio-error',e);}finally{button.disabled=false;}
 };

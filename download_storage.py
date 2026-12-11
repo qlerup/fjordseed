@@ -309,7 +309,7 @@ def publish_complete(api, rows):
                 continue
             record = next((entries.get(row.get(k)) for k in ('hash','infohash_v1','infohash_v2')
                            if entries.get(row.get(k))), None)
-            if record and record.get('library_replaced'):
+            if record and (record.get('library_replaced') or record.get('manual_seed_target')):
                 continue
             if record and record.get('files_deleted'):
                 continue
@@ -389,6 +389,75 @@ def publish_complete(api, rows):
             except Exception:
                 errors.append('En færdig download kunne ikke flyttes. Kontrollér lager og skriverettigheder.')
     return errors
+
+
+def seeder_state(row, record, root):
+    from library_conversion import STABLE
+    current = Path(row.get('save_path') or '.')
+    target = record.get('manual_seed_target')
+    if target and current == Path(target):
+        if row.get('state') in STABLE and row.get('progress') == 1:
+            return 'seeded'
+        return 'moving' if row.get('state') == 'moving' else None
+    if target and row.get('state') == 'moving':
+        return 'moving'
+    if (row.get('progress') != 1 or row.get('state') not in STABLE
+            or not current.is_relative_to(root) or record.get('convert')
+            or record.get('files_deleted') or record.get('library_replaced')
+            or record and (not record.get('published') or str(current) != record.get('target'))):
+        return None
+    if any(part.startswith('.') or part in ('Seeder','Originals') for part in current.relative_to(root).parts):
+        return None
+    return 'library'
+
+
+def move_to_seeder(api, ident):
+    from conversion import checked, safe_relative
+    from library_conversion import ledger
+    from merge_media import buffered_in_use
+    with transaction() as entries:
+        rows = api('torrents/info').json()
+        row = next((r for r in rows if r.get('hash') == ident), None)
+        if not row:
+            raise ValueError('Torrenten findes ikke længere.')
+        keys = [row[k] for k in ('hash','infohash_v1','infohash_v2') if row.get(k)]
+        record = next((entries[k] for k in keys if k in entries), {})
+        state = seeder_state(row, record, download_root())
+        if state in ('seeded', 'moving'):
+            return {'ok':True, 'state':state}
+        if state != 'library':
+            raise ValueError('Vælg en færdig torrent i biblioteket.')
+        source = checked(row['save_path'])
+        files = api('torrents/files?hash='+ident).json()
+        if not files:
+            raise ValueError('Torrentens filer kunne ikke kontrolleres.')
+        paths = {checked(source/safe_relative(f['name'])) for f in files}
+        for other in rows:
+            if other['hash'] == ident:
+                continue
+            base = Path(other['save_path'])
+            if any(path.is_relative_to(base) for path in paths):
+                if any(base/safe_relative(f['name']) in paths for f in api('torrents/files?hash='+other['hash']).json()):
+                    raise ValueError('En anden torrent bruger de samme filer.')
+        if ident in buffered_in_use() or any(
+                j.get('phase') not in ('published','cancelled') and
+                (j.get('hash') == ident or Path(j.get('source') or '.') in paths)
+                for j in read(ledger(), {}).values()):
+            raise ValueError('Torrenten bruges af et aktivt mediejob.')
+        destination = checked(seeding_root()/(download_name(row['name'])+'-'+ident))
+        if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+            raise ValueError('Målmappen i Seeder er optaget. Kontrollér flytningen i qBittorrent.')
+        record = {**record, 'stage':record.get('stage', str(destination)), 'target':str(source),
+                  'published':True, 'manual_seed_target':str(destination)}
+        for key in keys:
+            entries[key] = record
+        # Persist intent before the asynchronous call so a timeout/restart cannot
+        # make the library publisher move this torrent back from Seeder.
+        atomic(CONFIG/'download-storage.json', json.dumps(entries))
+        if row.get('auto_tmm'):
+            api('torrents/setAutoManagement', {'hashes':ident, 'enable':'false'})
+        api('torrents/setLocation', {'hashes':ident, 'location':str(destination)})
+        return {'ok':True, 'state':'requested'}
 
 
 def is_saved_original(row, entries):

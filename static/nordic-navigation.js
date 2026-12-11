@@ -11,7 +11,7 @@
  const back=document.createElement('div');back.className='settings-sign-back';back.setAttribute('aria-hidden','true');
  hanger.append(back);
  signs.append(hanger);
- const settingsRoutes=new Set(['settings','connection','streaming','storage','trackers','conversion','appearance']);
+ const settingsRoutes=new Set(['settings','connection','streaming','storage','trackers','conversion','seeder','appearance']);
  const isSettings=()=>settingsRoutes.has(location.hash.slice(1));
  let open=isSettings();
  function sync(){

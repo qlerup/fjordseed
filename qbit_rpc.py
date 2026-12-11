@@ -299,7 +299,13 @@ def execute(action, data):
         # Once per ten minutes, independently of whether the browser is open.
         stats=call('sync/maindata?rid=0').json().get('server_state',{})
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
+    if action == 'library-move-to-seeder':
+        from download_storage import move_to_seeder
+        with CreditLedger().transaction():
+            return move_to_seeder(call, data['hash'])
     if action == 'status':
+        from download_storage import seeder_state, download_root
+        library_root = download_root()
         from download_storage import is_saved_original, moving_progress, read as storage_read, CONFIG as storage_config
         storage_entries = storage_read(storage_config/'download-storage.json', {})
         fields = ('hash','name','size','progress','dlspeed','upspeed','state','ratio','num_seeds','num_leechs','num_complete','num_incomplete','eta',
@@ -313,7 +319,10 @@ def execute(action, data):
                 if any(storage_entries.get(row.get(k),{}).get('convert') for k in ('hash','infohash_v1','infohash_v2')):
                     credit={**credit,'ratio_limit':1,'ratio_only':False,'adaptive_seeding':False,
                             'stop_on_complete':False,'extra_seed_hours':0,'seed_minutes':None}
+                storage_record = next((storage_entries[row[k]] for k in ('hash','infohash_v1','infohash_v2')
+                                       if row.get(k) in storage_entries), {})
                 torrents.append({**{k:row.get(k) for k in fields},**credit,
+                    'seeder_state':seeder_state(row, storage_record, library_root),
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
                     'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
         return {'torrents':torrents,
@@ -417,6 +426,11 @@ def execute(action, data):
             if len(rows)!=1 or rows[0].get('hash','').lower()!=ident.lower():
                 raise ValueError('Torrent not found')
             check_original_action(data, rows[0])
+            if data.get('in_seeder'):
+                from download_storage import seeder_state, download_root
+                record = read(CONFIG/'download-storage.json', {}).get(ident.lower(), {})
+                if seeder_state(rows[0], record, download_root()) != 'seeded':
+                    raise ValueError('Torrenten er ikke længere klar i Seeder.')
             existing=ledger.update(rows[0])
             if policy['ratio_action']=='delete_time' and (rss_download(rows[0]) or not (existing.get('seed_minutes') or data.get('saved_original'))):
                 raise ValueError('Seed i X min kan kun vælges ved manuel tilføjelse.')

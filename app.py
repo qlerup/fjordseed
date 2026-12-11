@@ -762,13 +762,15 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
 
     @app.post('/api/torrents/<ident>/<action>')
     def torrent_action(ident, action):
-        if action not in ('start','stop','delete','delete-files','ratio','conversion-retry') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
+        if action not in ('start','stop','delete','delete-files','ratio','conversion-retry','move-to-seeder') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
             return jsonify(error='Ugyldig handling.'),400
         payload=request.get_json(silent=True)
         if payload is None:
             payload={}
         if not isinstance(payload,dict) or type(payload.get('confirm_early_stop',False)) is not bool:
             return jsonify(error='Ugyldig bekræftelse.'),400
+        if action=='move-to-seeder':
+            return invoke('library-move-to-seeder', {'hash':ident.lower()})
         if action=='ratio':
             try:
                 policy=share_policy({key:payload[key] for key in ('ratio_limit','ratio_action','seed_minutes') if key in payload}, manual=True)
@@ -784,6 +786,7 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
                 data['ratio_action']=policy['ratio_action']
                 if 'seed_minutes' in policy:
                     data['seed_minutes']=policy['seed_minutes']
+            if payload.get('in_seeder') is True: data['in_seeder']=True
             if payload.get('saved_original') is True: data['saved_original']=True
             return invoke(action,data)
         data={'hash':ident,'confirm_early_stop':payload.get('confirm_early_stop',False)}

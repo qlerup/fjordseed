@@ -271,3 +271,36 @@ def test_saved_original_requires_current_seeding_location(tmp_path, monkeypatch)
             check_original_action({'saved_original': True}, {**torrent, 'save_path': location})
     for change in ({'files_deleted': True}, {'convert': True}, {'published': False}):
         assert not ds.is_saved_original(torrent, {'a'*40: {**record, **change}})
+
+def test_manual_move_uses_qbit_and_prevents_republication(tmp_path, monkeypatch):
+    library = ds.download_root()
+    source = library/'Old release'
+    source.mkdir(parents=True)
+    seed = tmp_path/'Seeder'
+    seed.mkdir()
+    monkeypatch.setattr(ds, 'seeding_root', lambda: seed)
+    ident = 'a'*40
+    old = row(str(source), name='Old release', auto_tmm=True)
+    replacement = row(str(library/'New release'), hash='b'*40, progress=.5)
+    files = [{'name':'Movie.mkv','size':20,'priority':1}]
+    calls = []
+    def api(path, data=None):
+        calls.append((path,data))
+        return Mock(json=lambda: [old,replacement] if path=='torrents/info' else files)
+    with pytest.raises(ValueError):
+        ds.move_to_seeder(api,replacement['hash'])
+    replacement.update(save_path=str(source))
+    with pytest.raises(ValueError,match='samme filer'):
+        ds.move_to_seeder(api,ident)
+    replacement.update(save_path=str(library/'New release'))
+    assert ds.move_to_seeder(api,ident)['state']=='requested'
+    target = str(seed/('Old release-'+ident))
+    assert calls[-1]==('torrents/setLocation',{'hashes':ident,'location':target})
+    record = ds.read(ds.CONFIG/'download-storage.json',{})[ident]
+    old.update(save_path=target,state='moving')
+    assert ds.seeder_state(old,record,library)=='moving'
+    old.update(state='stalledUP')
+    assert ds.move_to_seeder(api,ident)['state']=='seeded'
+    monkeypatch.setattr(ds,'retained_library',lambda:str(library))
+    ds.publish_complete(api,[old])
+    assert len([p for p,d in calls if p=='torrents/setLocation'])==1
