@@ -29,7 +29,7 @@ A separate FjordHub seedbox with bundled qBittorrent. FjordVPN manages Proton pr
 
 Open **Søg** to search qBittorrent's enabled search plugins through the VPN.
 On first use, open **Søgemaskiner** and select **Tilføj alle søgemaskiner** to
-install all seven catalog providers at once. Missing providers are installed and
+install all nine catalog providers (including TorrentClaw and BitSearch) at once. Missing providers are installed and
 disabled catalog providers are enabled. The list updates automatically while
 installation finishes. Searches default to all enabled providers together;
 the **Søg i** selector can still limit a search to one provider. Provider

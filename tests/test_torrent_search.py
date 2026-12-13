@@ -7,7 +7,7 @@ import requests
 
 from app import create_app
 from test_app import FakeRuntime, login
-from torrent_search import ENGINES, execute, plugin_metadata
+from torrent_search import ENGINES, EXTRA_SOURCES, execute, plugin_metadata
 import qbit_rpc
 
 
@@ -128,7 +128,7 @@ def test_bulk_install_adds_missing_and_enables_disabled_catalog_engines_only():
     api.assert_any_call('search/enablePlugin', {'names': 'piratebay', 'enable': 'true'})
     sources = api.call_args.args[1]['sources'].split('|')
     expected = [n for n in ENGINES if n not in ('eztv', 'piratebay')]
-    assert sources == [f'https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/{n}.py' for n in expected]
+    assert sources == [EXTRA_SOURCES.get(n, f'https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/{n}.py') for n in expected]
     assert all('private_tracker' not in str(c) for c in api.call_args_list)
 
 

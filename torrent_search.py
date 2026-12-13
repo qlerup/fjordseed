@@ -12,6 +12,11 @@ import requests
 ENGINES = {'eztv': 'EZTV', 'limetorrents': 'LimeTorrents', 'piratebay': 'The Pirate Bay',
            'solidtorrents': 'Solid Torrents', 'torlock': 'Torlock',
            'torrentproject': 'TorrentProject', 'torrentscsv': 'Torrents.csv'}
+EXTRA_SOURCES = {
+    'torrentclaw': 'https://raw.githubusercontent.com/LightDestory/qBittorrent-Search-Plugins/0d3b18677c6f059031149abc7c2f46e994354298/src/engines/torrentclaw.py',
+    'bitsearch': 'https://raw.githubusercontent.com/BurningMop/qBittorrent-Search-Plugins/2b67ecd620d17a0e96805fca1fb1d350b0801da6/bitsearch.py',
+}
+ENGINES.update({'torrentclaw': 'TorrentClaw', 'bitsearch': 'BitSearch'})
 PAGE_SIZE = 10
 
 
@@ -66,7 +71,7 @@ def execute(action, data, api):
             missing = names
         if missing:
             api('search/installPlugin', {'sources': '|'.join(
-                f'https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/{n}.py'
+                EXTRA_SOURCES.get(n, f'https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/{n}.py')
                 for n in missing)})
         return {'ok': True, 'requested': names}
     if action == 'search-start':
