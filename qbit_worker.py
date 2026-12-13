@@ -43,7 +43,7 @@ def ready(root=Path('/vpn'), now=None, interfaces=None, status=None):
     return port, status.get('public_ip', ''), status.get('country', '')
 
 
-def configure(port, root=Path('/config'), announce_port=0):
+def configure(port, root=Path('/config'), announce_port=0, *, web_port=8080, save_path='/downloads'):
     folder = root / 'qBittorrent' / 'config'
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / 'qBittorrent.conf'
@@ -56,12 +56,12 @@ def configure(port, root=Path('/config'), announce_port=0):
         'BitTorrent': {'Session\\Interface':'tun0', 'Session\\InterfaceName':'tun0',
             'Session\\InterfaceAddress':'', 'Session\\Port':str(port),
             'Session\\AnnouncePort':str(announce_port),
-            'Session\\DefaultSavePath':'/downloads', 'Session\\LSDEnabled':'false',
+            'Session\\DefaultSavePath':save_path, 'Session\\LSDEnabled':'false',
             'Session\\QueueingSystemEnabled':'true', 'Session\\MaxActiveDownloads':str(MAX_ACTIVE_DOWNLOADS),
             'Session\\MaxActiveUploads':'-1', 'Session\\MaxActiveTorrents':'-1',
             'Session\\IgnoreSlowTorrentsForQueueing':'false'},
         'Network': {'PortForwardingEnabled':'false'},
-        'Preferences': {'WebUI\\Address':'127.0.0.1', 'WebUI\\Port':'8080',
+        'Preferences': {'WebUI\\Address':'127.0.0.1', 'WebUI\\Port':str(web_port),
             'WebUI\\LocalHostAuth':'false', 'WebUI\\CSRFProtection':'true',
             'WebUI\\HostHeaderValidation':'true', 'WebUI\\ServerDomains':'localhost;127.0.0.1',
             'WebUI\\UseUPnP':'false', 'Connection\\UPnP':'false'},

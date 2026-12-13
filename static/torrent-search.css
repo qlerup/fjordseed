@@ -3,3 +3,5 @@
 html[data-animation="false"] .search-thinking i{animation:none;opacity:.8}
 
 .search-result-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.search-magnet-fallback{width:100%;margin-top:10px;overflow-wrap:anywhere}@media(max-width:600px){.search-result{flex-wrap:wrap}.search-result-info{flex-basis:100%}.search-result-actions{width:100%;justify-content:flex-start}}
+
+#search-folder-name{overflow-wrap:anywhere}.search-probe{margin:8px 0 0}.search-result-actions{max-width:55%}@media(max-width:760px){.search-result{flex-wrap:wrap}.search-result-info{flex-basis:100%}.search-result-actions{max-width:100%;justify-content:flex-start}}

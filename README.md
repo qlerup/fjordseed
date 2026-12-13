@@ -54,8 +54,11 @@ advisory warning; unavailable counts remain unknown and downloads stay allowed.
 be changed during or after a search. Zero includes unknown seeder counts;
 positive thresholds exclude them. Animated dots indicate an active search,
 with a static indicator when reduced motion is requested.
-**Hent** resolves only the selected torrent's metadata inside the VPN container
-and adds it directly to the normal download queue. Search downloads always stop
+**Test forbindelse** checks live connections or probes the magnet for up to
+30 seconds in a temporary VPN-bound client that stops at metadata. A peer
+response does not guarantee a full copy. A timeout only describes this test.
+**Hent** opens the shared folder picker. Confirming the destination resolves
+the selected torrent inside the VPN container and adds it to the queue. Search downloads always stop
 seeding after completion and retain the files, without a seeding/conversion
 dialog or conversion. Upload can occur while the download is in progress.
 The configured download destination is captured when the torrent is added.

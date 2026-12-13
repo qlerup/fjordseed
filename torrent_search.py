@@ -59,6 +59,9 @@ def integer(value, maximum=2147483647):
 
 
 def execute(action, data, api):
+    if action == 'search-test':
+        from search_probe import probe
+        return probe(execute('search-resolve', data, api), api)
     if action == 'search-plugins':
         return {'plugins': api('search/plugins').json(), 'catalog': ENGINES}
     if action == 'search-install':

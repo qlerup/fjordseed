@@ -9,6 +9,45 @@
  function thinking(value){$('#search-thinking').hidden=!value;$('#search-results').setAttribute('aria-busy',String(value));}
  function running(value){$('#search-stop').hidden=!value;thinking(value);}
  function updateDownloadButton(button){const status=downloads.get(button.dataset.downloadKey);button.disabled=!!status;button.textContent=status==='added'?'Tilføjet':status==='pending'?'Henter…':'Hent';}
+ const reports=new Map();
+ let testing=false,selectedDownload=null;
+ const folderDialog=$('#search-folder-dialog'),folderForm=$('#search-folder-form');
+ const save=$('#search-folder-save');
+ function updateProbe(button,report){
+  button.disabled=testing;
+  report.textContent=reports.get(button.dataset.probe)||'';
+  report.hidden=!report.textContent;
+ }
+ function refreshProbes(){
+  for(const button of document.querySelectorAll('#search-results [data-probe]')){
+   updateProbe(button,button.closest('.search-result').querySelector('.search-probe'));
+  }
+ }
+ folderDialog.onclose=()=>{delete $('#search-retained').dataset.loaded;};
+ folderDialog.oncancel=event=>{if(save.disabled)event.preventDefault();};
+ folderForm.onsubmit=async event=>{
+  event.preventDefault();
+  if(save.disabled||!selectedDownload)return;
+  const {job,resultOffset,downloadKey}=selectedDownload;
+  const retained=retainedValue('search');
+  if(!retained){error('#search-folder-error',new Error('Vælg en mappe.'));return;}
+  save.disabled=true;
+  folderForm.querySelectorAll('.close').forEach(button=>button.disabled=true);
+  downloads.set(downloadKey,'pending');
+  try{
+   const result=await post('/api/search/'+job,{action:'download',offset:resultOffset,
+    retained,plex_library:retainedPlexLibrary('search')});
+   downloads.set(downloadKey,'added');
+   folderDialog.close();
+   toast(result.already_present||result.already_added?'Torrenten er allerede tilføjet.':'Download tilføjet i '+retained+'.');
+   refresh().catch(e=>toast(e.message));
+  }catch(e){downloads.delete(downloadKey);error('#search-folder-error',e);}
+  finally{
+   save.disabled=false;
+   folderForm.querySelectorAll('.close').forEach(button=>button.disabled=false);
+   $('#search-results').querySelectorAll('button[data-download-key]').forEach(updateDownloadButton);
+  }
+ };
  async function engines(){
   const data=await api('/api/search/plugins');
   const select=$('#search-engine'),selected=select.value;
@@ -35,11 +74,36 @@
    const job=token,resultOffset=Number.isInteger(result.result_index)?result.result_index:offset+index;
    const downloadKey=job+':'+resultOffset;
    button.dataset.downloadKey=downloadKey;updateDownloadButton(button);
-   button.onclick=async()=>{
+   button.onclick=()=>{
     if(downloads.has(downloadKey))return;
-    downloads.set(downloadKey,'pending');updateDownloadButton(button);$('#search-error').hidden=true;
-    try{await post('/api/search/'+job,{action:'download',offset:resultOffset});downloads.set(downloadKey,'added');toast('Download tilføjet. Seeding stopper efter download, og filerne beholdes.');refresh().catch(e=>toast('Download tilføjet, men status kunne ikke opdateres: '+e.message));}
-    catch(e){downloads.delete(downloadKey);fail(e);}finally{$('#search-results').querySelectorAll('button[data-download-key]').forEach(updateDownloadButton);}
+    folderForm.reset();
+    selectedDownload={job,resultOffset,downloadKey};
+    $('#search-folder-name').textContent=result.fileName;
+    $('#search-folder-error').hidden=true;
+    folderDialog.showModal();
+    retainedFields('search',true);
+   };
+   const test=node('button','secondary','Test forbindelse');
+   test.type='button';
+   test.dataset.probe=downloadKey;
+   const report=node('p','small search-probe');
+   report.setAttribute('role','status');
+   info.append(report);
+   updateProbe(test,report);
+   test.onclick=async()=>{
+    if(testing)return;
+    testing=true;
+    reports.set(downloadKey,'Tester via VPN… Det kan tage 30 sekunder.');
+    refreshProbes();
+    try{
+     const result=await post('/api/search/'+job+'/test',{offset:resultOffset});
+     if(job!==token)return;
+     const status=result.status==='seeder'
+      ?'Forbundet til '+result.seeds+(result.seeds===1?' seeder.':' seeders.')
+      :result.status==='peer'?'En peer svarede. Ingen seeder bekræftet.':'Ingen kontakt inden for 30 sekunder. Prøv igen senere.';
+     reports.set(downloadKey,status);
+    }catch(e){if(job===token)reports.set(downloadKey,e.message);}
+    finally{testing=false;refreshProbes();}
    };
    const copy=node('button','secondary','Kopiér magnetlink');copy.type='button';
    copy.setAttribute('aria-label','Kopiér magnetlink til '+(result.fileName||'torrent'));
@@ -62,7 +126,7 @@
      toast('Magnetlink kopieret');
     }catch(e){fail(e);}finally{copy.disabled=false;copy.textContent='Kopiér magnetlink';}
    };
-   const actions=node('div','search-result-actions');actions.append(copy,button);
+   const actions=node('div','search-result-actions');actions.append(copy,test,button);
    row.append(info,actions);target.append(row);
   }
   const total=Number(data.total)||0,isRunning=data.status==='Running';
@@ -109,7 +173,7 @@
  $('#search-install-all').onclick=()=>install('all');
  $('#search-form').onsubmit=async event=>{
   event.preventDefault();if(loading||installing)return;loading=true;$('#search-submit').disabled=true;$('#search-error').hidden=true;
-  const version=++generation;clearTimeout(timer);token=null;offset=0;downloads.clear();running(false);thinking(true);
+  const version=++generation;clearTimeout(timer);token=null;offset=0;downloads.clear();reports.clear();running(false);thinking(true);
   $('#search-copy-fallback')?.remove();
   $('#search-results').replaceChildren();$('#search-prev').hidden=true;$('#search-next').hidden=true;$('#search-page').textContent='';message('Starter søgning…');
   try{const data=await post('/api/search',{pattern:$('#search-query').value,plugin:$('#search-engine').value});token=data.token;await poll(version);}

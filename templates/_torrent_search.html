@@ -1,7 +1,7 @@
 <section id="search-view" hidden aria-labelledby="search-heading">
   <div class="section-heading"><h2 id="search-heading">Søg efter torrents</h2><button type="button" class="secondary" id="search-engines-toggle" aria-expanded="false" aria-controls="search-engines">Søgemaskiner</button></div>
   <p class="muted">Søg gennem qBittorrents søgemaskiner, og vælg det, du vil hente. Søgningen går gennem din VPN.</p>
-  <p class="muted small">Hent starter downloaden direkte. Seeding stopper automatisk efter download, og filerne gemmes i din valgte FjordFlix/Plex-mappe.</p>
+  <p class="muted small">Vælg en mappe med Hent, eller test forbindelsen først. Seeding stopper automatisk efter download, og filerne gemmes i din valgte FjordFlix/Plex-mappe.</p>
   <div id="search-engines" class="search-engines" hidden>
     <h3>Dine søgemaskiner</h3><p id="search-engine-status" class="muted small" role="status"></p>
     <button type="button" class="primary" id="search-install-all">Tilføj alle søgemaskiner</button>
@@ -20,4 +20,19 @@
   <div class="search-progress"><span id="search-thinking" class="search-thinking" aria-hidden="true" hidden><i></i><i></i><i></i></span><p id="search-status" class="muted small" role="status" aria-live="polite">Skriv et navn for at finde torrents.</p></div>
   <div id="search-results" class="search-results" aria-busy="false"></div>
   <div class="search-pagination"><button type="button" class="secondary" id="search-prev" hidden>Forrige</button><span id="search-page" class="muted small"></span><button type="button" class="secondary" id="search-next" hidden>Næste</button></div>
+  <dialog id="search-folder-dialog" aria-labelledby="search-folder-title">
+    <form id="search-folder-form">
+      <div class="dialog-heading"><h2 id="search-folder-title">Vælg downloadmappe</h2>
+        <button type="button" class="quiet close" aria-label="Luk">×</button></div>
+      <div class="dialog-body">
+        <p id="search-folder-name"></p>
+        {{ retained_picker('search') }}
+        <p id="search-folder-error" class="error" role="alert" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="secondary close">Annuller</button>
+        <button class="primary" id="search-folder-save">Start download</button>
+      </div>
+    </form>
+  </dialog>
 </section>

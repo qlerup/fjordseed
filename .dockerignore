@@ -4,6 +4,7 @@
 !manual_package.py
 !torrent_search.py
 !search_routes.py
+!search_probe.py
 !safari_setup.py
 !safari-userscript/
 !safari-userscript/*.js

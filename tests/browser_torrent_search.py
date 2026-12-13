@@ -59,6 +59,8 @@ class Demo(FakeRuntime):
             return search_execute(action, data, native)
         if action == 'search-resolve':
             return {'magnet': 'magnet:?xt=urn:btih:'+'a'*40, 'name': 'Ubuntu '+str(data['offset'])}
+        if action == 'library-retained-folders': return {'folders': ['Movie', 'Series']}
+        if action == 'search-test': return {'status': 'seeder', 'seeds': 2}
         if action == 'add': self.added.append(data)
         return {'ok': True}
 
@@ -123,13 +125,24 @@ with tempfile.TemporaryDirectory() as folder:
             page.get_by_role('button',name='Kopiér magnetlink til ').click()
             expect(page.locator('.search-magnet-fallback')).to_have_value('magnet:?xt=urn:btih:'+'a'*40)
             assert not runtime.added
+            page.get_by_role('button', name='Test forbindelse').click()
+            expect(page.locator('.search-probe')).to_have_text('Forbundet til 2 seeders.')
+            runtime.rpc.assert_any_call('search-test', {'id': 123, 'offset': 50})
             page.locator('.search-result button[data-download-key]').click()
+            expect(page.locator('#search-folder-dialog')).to_be_visible()
+            assert not runtime.added
+            page.get_by_role('button', name='Annuller', exact=True).click()
+            expect(page.locator('#search-folder-dialog')).to_be_hidden()
+            assert not runtime.added
+            page.locator('.search-result button[data-download-key]').click()
+            page.locator('#search-retained').select_option('Series', force=True)
+            page.locator('#search-folder-save').click()
             expect(page.locator('.search-result button[data-download-key]')).to_have_text('Tilføjet')
             expect(page.locator('.search-result button[data-download-key]')).to_be_disabled()
             expect(page.locator('#ratio-dialog')).not_to_be_visible()
             expect(page.locator('#add-dialog')).not_to_be_visible()
             assert runtime.added == [{'magnet': 'magnet:?xt=urn:btih:'+'a'*40,
-                                     'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False}]
+                                     'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False, 'retained':'Series', 'plex_library':'', 'only_if_missing':True}]
             runtime.rpc.assert_any_call('search-resolve', {'id': 123, 'offset': 50})
             page.locator('#search-prev').click()
             expect(page.locator('.search-result')).to_have_count(10)

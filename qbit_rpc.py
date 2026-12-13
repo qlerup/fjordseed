@@ -298,9 +298,9 @@ def execute(action, data):
     prefs = call('app/preferences').json()
     if prefs.get('current_network_interface') != 'tun0' or prefs.get('upnp') is not False:
         raise RuntimeError('Unsafe qBittorrent network settings')
-    if action in ('search-plugins', 'search-install', 'search-start', 'search-results', 'search-stop', 'search-delete', 'search-resolve'):
+    if action in ('search-plugins', 'search-install', 'search-start', 'search-results', 'search-stop', 'search-delete', 'search-resolve', 'search-test'):
         from torrent_search import execute as search_execute
-        if action in ('search-start', 'search-install', 'search-resolve'):
+        if action in ('search-start', 'search-install', 'search-resolve', 'search-test'):
             from qbit_worker import ready
             try:
                 ready()

@@ -60,7 +60,7 @@ COPY manual_package.py ./
 COPY safari_setup.py ./
 COPY safari-userscript ./safari-userscript
 COPY chrome-extension/common.mjs ./chrome-extension/common.mjs
-COPY torrent_search.py search_routes.py ./
+COPY torrent_search.py search_routes.py search_probe.py ./
 COPY static ./static
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 EXPOSE 8088

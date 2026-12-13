@@ -22,12 +22,12 @@ def test_search_download_enforces_stop_keep_and_deduplicates_successful_requests
     token = client.post('/api/search', headers=headers, json={'pattern': 'Example'}).json['token']
     runtime.rpc.reset_mock()
     runtime.rpc.side_effect = [dict(magnet=MAGNET, name='Example Film', _search_session={'SID': 'refreshed'}), {'ok': True}]
-    data = {'action': 'download', 'offset': 50, 'ratio_action': 'delete', 'ratio_limit': 10, 'convert': True}
+    data = {'action': 'download', 'retained': 'Series', 'offset': 50, 'ratio_action': 'delete', 'ratio_limit': 10, 'convert': True}
     response = client.post('/api/search/'+token, headers=headers, json=data)
     assert response.status_code == 200 and response.json == {'ok': True, 'name': 'Example Film'}
     assert runtime.rpc.call_args_list[0].args == ('search-resolve', {'id': 123, 'offset': 50, '_search_session': {'SID': 'private'}})
     assert runtime.rpc.call_args_list[1].args == ('add', {'magnet': MAGNET,
-        'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False})
+        'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False, 'retained': 'Series', 'plex_library': '', 'only_if_missing': True})
     assert client.post('/api/search/'+token, headers=headers, json=data).json['already_added'] is True
     assert runtime.rpc.call_count == 2
     assert 'SID' not in response.get_data(as_text=True)
@@ -41,7 +41,7 @@ def test_failed_search_add_can_be_retried_and_requires_csrf(tmp_path):
     runtime.rpc.return_value = {'id': 123}
     token = client.post('/api/search', headers=headers, json={'pattern': 'Example'}).json['token']
     runtime.rpc.side_effect = [dict(magnet=MAGNET), ValueError('Unavailable'), dict(magnet=MAGNET), {'ok': True}]
-    data = {'action': 'download', 'offset': 0}
+    data = {'action': 'download', 'retained': 'Series', 'offset': 0}
     assert client.post('/api/search/'+token, json=data).status_code == 403
     assert client.post('/api/search/'+token, headers=headers, json=data).status_code == 409
     assert client.post('/api/search/'+token, headers=headers, json=data).status_code == 200
@@ -92,3 +92,29 @@ def test_search_policy_stops_then_moves_complete_files_to_configured_library(tmp
     assert Path(row['save_path']).parent == library
     assert Path(row['save_path'], 'movie.mkv').read_bytes() == b'kept-content'
     assert not Path(row['save_path'], storage.PUBLISHING_MARKER).exists()
+
+
+def test_search_probe_uses_owned_result_without_adding(tmp_path):
+    app = create_app(tmp_path, testing=True, runtime_factory=FakeRuntime)
+    client, headers = login(app)
+    app.extensions['state'].save('a'*32, True)
+    runtime = app.extensions['runtime']
+    runtime.rpc.return_value = {'id': 42, '_search_session': {'SID': 'private'}}
+    token = client.post('/api/search', headers=headers, json={'pattern': 'Ubuntu'}).json['token']
+    path = '/api/search/'+token
+    runtime.rpc.reset_mock()
+    for folder in ('', '  ', '../invalid', None):
+        response = client.post(path, headers=headers, json={'action':'download', 'offset':3, 'retained':folder})
+        assert response.status_code == 409
+    runtime.rpc.assert_not_called()
+    runtime.rpc.return_value = {'status': 'peer', '_search_session': {'SID':'private'}}
+    response = client.post(path+'/test', headers=headers, json={'offset':3, 'magnet':MAGNET})
+    assert response.json == {'status':'peer'}
+    runtime.rpc.assert_called_once_with('search-test', {'id':42, 'offset':3, '_search_session':{'SID':'private'}})
+
+
+def test_probe_uses_matching_live_connection_without_changing_download():
+    from search_probe import probe
+    api = Mock(return_value=Mock(json=lambda: [{'hash': HASH, 'num_seeds': 2}]))
+    assert probe({'magnet': MAGNET}, api) == {'status':'seeder', 'seeds':2}
+    api.assert_called_once_with('torrents/info')

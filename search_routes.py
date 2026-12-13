@@ -64,6 +64,22 @@ def register(app, state, runtime):
                            'session': result.get('_search_session', {})}
         return jsonify(token=token)
 
+    @bp.post('/<token>/test')
+    def test_connection(token):
+        from torrent_search import integer
+        with lock:
+            job = jobs.get(token)
+            if not job or job['owner'] != session.get('search_owner'):
+                return jsonify(error='Søgningen findes ikke. Start en ny søgning.'), 404
+            if time.monotonic() - job['created'] > 600:
+                raise ValueError('Søgningen er udløbet. Søg igen.')
+            params = job_data(job, offset=integer(body().get('offset')))
+        # Polling, other searches and VPN supervision must continue during the probe.
+        with state.lock:
+            if not state.get()['enabled']:
+                raise ValueError('Start seedboxen med en aktiv VPN først.')
+        return jsonify(public(runtime.rpc('search-test', params)))
+
     @bp.route('/<token>', methods=['GET', 'POST'])
     def job_action(token):
         with lock:
@@ -88,6 +104,12 @@ def register(app, state, runtime):
             if action == 'download':
                 from torrent_search import integer
                 selected = integer(offset)
+                folder = data.get('retained')
+                library = data.get('plex_library', '')
+                if not isinstance(folder, str) or not folder.strip() or '/' in folder or folder.startswith('.'):
+                    raise ValueError('Vælg en mappe i Behold.')
+                if library not in ('', 'new-show', 'new-movie'):
+                    raise ValueError('Vælg en gyldig bibliotekstype.')
                 downloads = job.setdefault('downloads', {})
                 if selected in downloads:
                     return jsonify({**downloads[selected], 'already_added': True})
@@ -99,7 +121,8 @@ def register(app, state, runtime):
                     raise ValueError('Søgeresultatet kunne ikke hentes.')
                 # Search downloads always stop after completion and retain
                 # their files. Browser-supplied seeding/conversion is ignored.
-                result = rpc('add', {**payload, 'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False})
+                result = rpc('add', {**payload, 'ratio_action': 'stop_keep', 'ratio_limit': 1.0, 'convert': False,
+                                     'retained': folder, 'plex_library': library, 'only_if_missing': True})
                 response = {**public(result), 'name': source.get('name', '')}
                 downloads[selected] = response
                 return jsonify(response)
