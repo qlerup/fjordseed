@@ -503,6 +503,14 @@ function retainedValue(prefix){
 function retainedPlexLibrary(prefix){
  return $('#'+prefix+'-retained').value==='/new'?$('#'+prefix+'-plex-library').value:'';
 }
+function updateDownloadButton(){
+ const needsFolder=!$('#ratio-retained-fields').hidden;
+ const missingFolder=needsFolder&&(!retainedValue('ratio')||($('#ratio-retained').value==='/new'&&!retainedPlexLibrary('ratio')));
+ const batch=window.TorrentBatch;
+ $('#ratio-save').disabled=missingFolder||$('#ratio-back').disabled||(batch?.active&&(batch.submitting||!batch.hasPending));
+}
+$('#ratio-retained-name').addEventListener('input',updateDownloadButton);
+$('#ratio-plex-library').addEventListener('change',updateDownloadButton);
 function retainedFields(prefix,visible){
  const box=$('#'+prefix+'-retained-fields'),select=$('#'+prefix+'-retained'),input=$('#'+prefix+'-retained-name');
  box.hidden=!visible;select.disabled=!visible;select.required=visible;
@@ -511,6 +519,7 @@ function retainedFields(prefix,visible){
  library.closest('label').hidden=!creating;library.disabled=!creating;library.required=creating;
  input.closest('label').hidden=!creating;input.disabled=!creating;input.required=creating;
  select.onchange=()=>retainedFields(prefix,visible);
+ if(prefix==='ratio')updateDownloadButton();
  if(!visible||!box.closest('dialog').open||select.dataset.loaded)return;
  select.dataset.loaded='true';
  api('/api/retained-folders').then(({folders})=>{
@@ -519,6 +528,7 @@ function retainedFields(prefix,visible){
   for(const option of [...select.options])if(option.value && option.value!=='/new' && !folders.includes(option.value))option.remove();
   for(const name of folders)if(![...select.options].some(o=>o.value===name))select.add(new Option(name,name),select.lastElementChild);
   if([...select.options].some(o=>o.value===selected))select.value=selected;
+  if(prefix==='ratio')updateDownloadButton();
   $('#'+prefix+'-retained-status').textContent=selected&&!select.value?'Den tidligere mappe er ikke registreret i FjordSeed. Vælg en mappe.':'';
  }).catch(e=>{delete select.dataset.loaded;$('#'+prefix+'-retained-status').textContent=e.message;});
 }
@@ -537,9 +547,9 @@ function updateSeedingFields(prefix){
 }
 $('#ratio-action').onchange=()=>updateSeedingFields('ratio');
 updateSeedingFields('ratio');
-$('#ratio-dialog').addEventListener('cancel',e=>{if(window.TorrentBatch?.active?window.TorrentBatch.submitting:$('#ratio-save').disabled)e.preventDefault();});
+$('#ratio-dialog').addEventListener('cancel',e=>{if(window.TorrentBatch?.active?window.TorrentBatch.submitting:$('#ratio-back').disabled)e.preventDefault();});
 $('#ratio-back').onclick=()=>{$('#ratio-dialog').close();if(!window.TorrentBatch?.packaged)$('#add-dialog').showModal();};
-$('#ratio-form').onsubmit=async e=>{e.preventDefault();if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('plex_library',retainedPlexLibrary('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-save').disabled=false;$('#ratio-back').disabled=false;$('#ratio-dialog .close').disabled=false;}};
+$('#ratio-form').onsubmit=async e=>{e.preventDefault();if($('#ratio-save').disabled)return;if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('plex_library',retainedPlexLibrary('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-back').disabled=false;updateDownloadButton();$('#ratio-dialog .close').disabled=false;}};
 function openDeleteEditor(t,original=false){
  deleting=t;$('#delete-form').reset();$('#delete-name').textContent=t.name;
  $('#delete-choice').hidden=original;

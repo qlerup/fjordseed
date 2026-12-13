@@ -63,7 +63,7 @@
   stopPreviews();reviewing=false;items=[];packageOptions={};dialog.classList.remove('is-batch');
   $('#torrent-batch-review').hidden=true;$('#torrent-batch-list').replaceChildren();
   for(const id of ['single-benefit-tracker','preview-benefits','preview-ratio'])$('#'+id).hidden=false;
-  $('#ratio-save').textContent='Start download';$('#ratio-save').disabled=false;
+  $('#ratio-save').textContent='Start download';updateDownloadButton();
   $('#ratio-back').textContent='Tilbage';
  }
  function reset(){
@@ -89,7 +89,7 @@
   $('#ratio-source').textContent=`${remaining.length} torrentfiler`;
   $('#torrent-batch-status').textContent=added?`${added} af ${remaining.length} tilføjet`:`${remaining.length} filer · ${pending?pending+' opslag i gang':'opslag færdige'}`;
   if(!submitting){
-   const candidates=pendingItems();$('#ratio-save').disabled=!candidates.length;
+   const candidates=pendingItems();updateDownloadButton();
    $('#ratio-save').textContent=candidates.some(item=>item.addError)?`Prøv ${candidates.length} igen`:`Start ${candidates.length} ${candidates.length===1?'download':'downloads'}`;
   }
  }
@@ -197,5 +197,5 @@
   }
  }
  dialog.addEventListener('close',stopPreviews);
- window.TorrentBatch={files,reset,resetView,open,submit,get packaged(){return !!packageOptions.ids;},get active(){return reviewing;},get submitting(){return submitting;},get selecting(){return selectionJobs>0;}};
+ window.TorrentBatch={files,reset,resetView,open,submit,get packaged(){return !!packageOptions.ids;},get hasPending(){return pendingItems().length>0;},get active(){return reviewing;},get submitting(){return submitting;},get selecting(){return selectionJobs>0;}};
 })();
