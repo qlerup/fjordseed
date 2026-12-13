@@ -7,7 +7,7 @@ import re
 from urllib.parse import urlencode, urlsplit
 
 
-VERSION = "1.1.3"
+VERSION = "1.1.4"
 
 
 def _authority(value):

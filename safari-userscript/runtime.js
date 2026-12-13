@@ -1,7 +1,7 @@
 async function startFjordSeedUserscript(seedOrigin, cssText) {
   'use strict';
 
-  const VERSION = '1.1.3';
+  const VERSION = '1.1.4';
   const PREFIX = 'fjordseed:pending:';
   const LIMIT_COUNT = 50;
   const LIMIT_BYTES = 8 * 1024 * 1024;
@@ -259,7 +259,8 @@ async function startFjordSeedUserscript(seedOrigin, cssText) {
         : await showTorrent(item.base64, item.name, item.id, configuredOrigin);
       if (outcome === 'delivered') {
         await GM.deleteValue(PREFIX + item.id);
-        status(item.kind === 'rss' ? 'RSS-linket er klar. Vælg indstillinger, og tryk Gem feed.' : 'Torrenten er klar. Vælg indstillinger, og tryk Start download.');
+        if (item.kind === 'rss') status('RSS-linket er klar. Vælg indstillinger, og tryk Gem feed.');
+        else notice?.remove();
         // A single-link handoff opens a dialog; leave subsequent links pending.
         break;
       }
