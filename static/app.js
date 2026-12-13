@@ -822,3 +822,25 @@ $('#edit-ratio-form').onsubmit=async event=>{
   await refresh();toast(move?'Flytning og seedingregel er gemt.':'Seedingindstillingerne er opdateret.');
  }catch(e){error('#edit-ratio-error',e);}finally{button.disabled=false;}
 };
+
+// Older installed Safari scripts add this redundant notice after handing off a torrent.
+function watchSafariNotice(notice){
+ const shadow=notice.shadowRoot;
+ if(!shadow)return;
+ const removeReadyNotice=()=>{
+  if(shadow.querySelector('[role="status"]')?.textContent==='Torrenten er klar. Vælg indstillinger, og tryk Start download.'){
+   observer.disconnect();
+   notice.remove();
+  }
+ };
+ const observer=new MutationObserver(removeReadyNotice);
+ observer.observe(shadow,{childList:true,characterData:true,subtree:true});
+ removeReadyNotice();
+}
+const safariNoticeTag='fjordseed-userscript-status';
+new MutationObserver(records=>{
+ for(const record of records)for(const child of record.addedNodes){
+  if(child.localName===safariNoticeTag)watchSafariNotice(child);
+ }
+}).observe(document.documentElement,{childList:true});
+document.querySelectorAll(safariNoticeTag).forEach(watchSafariNotice);
