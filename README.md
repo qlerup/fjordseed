@@ -29,13 +29,16 @@ A separate FjordHub seedbox with bundled qBittorrent. FjordVPN manages Proton pr
 
 Open **Søg** to search qBittorrent's enabled search plugins through the VPN.
 On first use, open **Søgemaskiner** and select **Tilføj alle søgemaskiner** to
-install all nine catalog providers (including TorrentClaw and BitSearch) at once. Missing providers are installed and
+install all 14 catalog providers at once. Missing providers are installed and
 disabled catalog providers are enabled. The list updates automatically while
 installation finishes. Searches default to all enabled providers together;
 the **Søg i** selector can still limit a search to one provider. Provider
 availability depends on the site and plugin. Existing tracker accounts and RSS
 feeds are not automatically search providers; private trackers need a separately
-configured plugin (for example an existing Jackett integration).
+configured plugin. Jackett requires a server reachable from the VPN worker and
+a private `jackett.json` with `url` and `api_key` next to `jackett.py` in
+`qbit/qBittorrent/data/nova3/engines`. Only magnet results are forwarded.
+Set minimum seeders to zero to include BTDig results with unknown seed counts.
 
 Results show size, seeders, leechers and source with 10 results per page.
 Each result has **Kopi?r magnetlink**, which resolves only its metadata through

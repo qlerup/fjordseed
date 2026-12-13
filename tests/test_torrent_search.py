@@ -91,7 +91,7 @@ def test_engine_and_query_allowlist_and_pagination():
     api = Mock(return_value=Mock(json=lambda: [{'name': 'piratebay', 'enabled': True}]))
     for data in ({'pattern': ''}, {'pattern': 'x'*201}, {'pattern': []}, {'pattern': 'ok', 'plugin': 'file:///etc/passwd'}):
         with pytest.raises(ValueError): execute('search-start', data, api)
-    for name in ('jackett', 'https://evil.test/plugin.py', '../evil', None):
+    for name in ('unknown', 'https://evil.test/plugin.py', '../evil', None):
         with pytest.raises(ValueError): execute('search-install', {'name': name}, api)
     execute('search-install', {'name': 'torrentscsv'}, api)
     assert api.call_args.args == ('search/installPlugin', {'sources': 'https://raw.githubusercontent.com/qbittorrent/search-plugins/master/nova3/engines/torrentscsv.py'})

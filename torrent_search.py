@@ -12,11 +12,16 @@ import requests
 ENGINES = {'eztv': 'EZTV', 'limetorrents': 'LimeTorrents', 'piratebay': 'The Pirate Bay',
            'solidtorrents': 'Solid Torrents', 'torlock': 'Torlock',
            'torrentproject': 'TorrentProject', 'torrentscsv': 'Torrents.csv'}
+PLUGIN_ROOT = 'https://raw.githubusercontent.com/qlerup/fjordseed/e39747ffc0ffc832431ddeadd2a460eeb8fc9216/search_plugins'
 EXTRA_SOURCES = {
+    **{name: f'{PLUGIN_ROOT}/{name}.py' for name in ('knaben', 'btdig', 'therarbg', 'jackett')},
+    'snowfl': 'https://github.com/ChocoTonic/snowfl/releases/download/v2.1/snowfl.py',
     'torrentclaw': 'https://raw.githubusercontent.com/LightDestory/qBittorrent-Search-Plugins/0d3b18677c6f059031149abc7c2f46e994354298/src/engines/torrentclaw.py',
     'bitsearch': 'https://raw.githubusercontent.com/BurningMop/qBittorrent-Search-Plugins/2b67ecd620d17a0e96805fca1fb1d350b0801da6/bitsearch.py',
 }
-ENGINES.update({'torrentclaw': 'TorrentClaw', 'bitsearch': 'BitSearch'})
+ENGINES.update({'torrentclaw': 'TorrentClaw', 'bitsearch': 'BitSearch',
+                'therarbg': 'TheRARBG', 'knaben': 'Knaben', 'btdig': 'BTDig',
+                'snowfl': 'Snowfl', 'jackett': 'Jackett'})
 PAGE_SIZE = 10
 
 
