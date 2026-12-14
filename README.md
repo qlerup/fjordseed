@@ -67,6 +67,13 @@ of the buffer into that destination, including the shared FjordFlix/Plex folder
 when selected. The destination stays hidden from indexing until the move is complete.
 The server enforces this policy and remembers successful additions within each
 search so repeated requests do not add the same result twice.
+For a stalled multi-file download, choose **Pause** and then **Behold færdige filer**.
+Review the destination and both file lists, check the confirmation box and choose
+**Godkend og flyt**. FjordSeed checks qBittorrent's file progress and piece states
+again after the native move. Only then does it delete incomplete files and remove
+the torrent without seeding. Cancel leaves the paused download unchanged.
+This option requires a managed destination and is unavailable during conversion.
+
 Both magnet links and plugin-specific torrent download methods are supported.
 Search jobs are session-owned, replaced on the next search and expire after ten
 minutes. Refreshing the app or restarting it requires a new search. The container

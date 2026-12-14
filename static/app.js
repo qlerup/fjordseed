@@ -154,13 +154,18 @@ function torrentProgress(t) {
   track.append(bar);wrap.append(caption,track);return wrap;
  }
  const fraction = Math.max(0, Math.min(1, Number(t.progress) || 0));
- const complete = fraction >= 1;
+ const remaining = t.amount_left ?? (t.size - (t.completed ?? NaN));
+ const complete = fraction >= 1 && !(remaining > 0);
+ const nearEnd = !complete && fraction >= .9995;
  const seed = seedingProgress(t);
  const wrap = node('div','torrent-progress'+(complete?' is-seeding':'')+(seed.active&&complete?' seed-active':''));
  const caption = node('div','progress-caption');
  const downloaded = size(t.completed??Math.round((Number(t.size)||0)*fraction))+' af '+size(t.size);
- const text = complete && t.stop_on_complete ? 'Download færdig · filer beholdes' : complete && t.seeding_unlimited ? 'Seeding uden grænse' : complete ? 'Seeding: '+Math.floor(seed.fraction*100)+' %' : (fraction*100).toFixed(1)+' %';
- caption.append(node('strong','',text),node('span','muted small',downloaded+' \u00b7 '+(complete?'Download f\u00e6rdig':eta(t.eta))));
+ const text = complete && t.stop_on_complete ? 'Download færdig · filer beholdes' : complete && t.seeding_unlimited ? 'Seeding uden grænse' : complete ? 'Seeding: '+Math.floor(seed.fraction*100)+' %' : nearEnd ? 'Over 99,9 %' : (fraction*100).toFixed(1)+' %';
+ caption.append(node('strong','',text),node('span','muted small',(nearEnd && remaining>0 ? 'Mangler '+size(remaining,true).replace('.',',') : downloaded)+' \u00b7 '+(complete?'Download f\u00e6rdig':eta(t.eta))));
+ if (!complete && t.stop_on_complete && !t.partial_pending) {
+  wrap.append(node('p','torrent-policy','Behold filer \u00b7 stop efter download'));
+ }
  if (complete) {
   const status = node('div','seed-caption');
   status.append(node('strong','seed-state',torrentStatus(t)));
@@ -237,8 +242,15 @@ function card(t,row){
  function updateExpanded(){const expanded=expandedTorrents.has(key);panel.hidden=!expanded;row.classList.toggle('is-expanded',expanded);if(expanded)head.after(summary);else head.insertBefore(summary,actions);toggle.textContent=expanded?'Skjul detaljer':'Vis detaljer';toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',toggle.textContent+' for '+t.name);titleToggle.setAttribute('aria-expanded',String(expanded));titleToggle.setAttribute('aria-label',toggle.textContent+' for '+t.name);}
  toggle.onclick=()=>{if(expandedTorrents.has(key))expandedTorrents.delete(key);else expandedTorrents.add(key);updateExpanded();};
  titleToggle.onclick=toggle.onclick;
+ if(t.partial_available){
+  const review=node('button','secondary','Behold færdige filer');
+  review.type='button';review.dataset.torrentAction='partial';review.disabled=!current.ready;
+  review.onclick=()=>openPartialEditor(t);actions.append(review);
+ }
+ if(t.partial_pending)for(const button of actions.children)button.disabled=true;
  actions.prepend(toggle);head.append(actions);
  row.append(head,torrentProgress(t));
+ if(t.partial_status)row.append(node('p',t.partial_pending?'torrent-policy':'error',t.partial_status));
  if(t.conversion){
   const c=t.conversion;row.append(node('p',c.state==='error'?'error small':'torrent-policy conversion-status',c.detail+(['encoding','remote'].includes(c.state)?' · '+Number(c.progress||0).toFixed(1)+' %':'')));
   if(c.state==='error'){
@@ -563,6 +575,49 @@ updateSeedingFields('ratio');
 $('#ratio-dialog').addEventListener('cancel',e=>{if(window.TorrentBatch?.active?window.TorrentBatch.submitting:$('#ratio-back').disabled)e.preventDefault();});
 $('#ratio-back').onclick=()=>{$('#ratio-dialog').close();if(!window.TorrentBatch?.packaged)$('#add-dialog').showModal();};
 $('#ratio-form').onsubmit=async e=>{e.preventDefault();if($('#ratio-save').disabled)return;if(window.TorrentBatch?.active){await window.TorrentBatch.submit();return;}if(!pendingTorrent)return;$('#ratio-save').disabled=true;$('#ratio-back').disabled=true;$('#ratio-dialog .close').disabled=true;$('#ratio-error').hidden=true;try{pendingTorrent.set('convert',String($('#ratio-convert').checked));pendingTorrent.set('retained',retainedValue('ratio'));pendingTorrent.set('plex_library',retainedPlexLibrary('ratio'));pendingTorrent.set('ratio_limit',$('#ratio-limit').value);pendingTorrent.set('ratio_action',$('#ratio-action').value);pendingTorrent.set('seed_minutes',$('#ratio-seed-minutes').value);await api('/api/torrents',{method:'POST',body:pendingTorrent});pendingTorrent=null;$('#ratio-dialog').close();toast('Torrent tilføjet');await refresh();}catch(e){error('#ratio-error',e);}finally{$('#ratio-back').disabled=false;updateDownloadButton();$('#ratio-dialog .close').disabled=false;}};
+async function openPartialEditor(t){
+ const dialog=$('#partial-dialog'),form=$('#partial-form'),save=$('#partial-save');
+ const confirm=$('#partial-confirm'),cancel=dialog.querySelector('.close');
+ const lists=$('#partial-lists'),folder=$('#partial-folder'),warning=$('#partial-warning');
+ const request=(action,body)=>api('/api/torrents/'+t.hash+'/partial-'+action,{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+ });
+ const session=Symbol();
+ dialog.session=session;
+ form.reset();save.disabled=true;cancel.disabled=false;form.onsubmit=e=>e.preventDefault();
+ dialog.onclose=()=>{if(!dialog.open)dialog.session=null;};
+ dialog.oncancel=e=>{if(cancel.disabled)e.preventDefault();};
+ lists.replaceChildren();folder.textContent='Kontrollerer filerne…';
+ $('#partial-error').hidden=true;$('#partial-confirmation').hidden=true;warning.hidden=true;
+ dialog.showModal();
+ try{
+  const result=await request('preview',{});
+  if(!dialog.open||dialog.session!==session)return;
+  folder.textContent='Flyttes til Behold / '+result.folder;
+  for(const [title,items,open] of [['Slettes',result.discard,true],['Beholdes',result.keep,false]]){
+   const details=node('details'),list=node('ul');
+   details.open=open;
+   for(const file of items)list.append(node('li','',file.name));
+   details.append(node('summary','',title+' ('+items.length+')'),list);lists.append(details);
+  }
+  warning.hidden=t.seeding_requirement_met===true;
+  warning.textContent=seedingWarning(t);
+  $('#partial-confirmation').hidden=false;
+  confirm.onchange=()=>{save.disabled=!confirm.checked;};
+  form.onsubmit=async e=>{
+   e.preventDefault();
+   if(save.disabled||!confirm.checked)return;
+   save.disabled=true;confirm.disabled=true;cancel.disabled=true;
+   try{
+    await request('approve',{token:result.token,confirm:true});
+    dialog.close();toast('Godkendt. Filerne kontrolleres igen efter flytning.');await refresh();
+   }catch(err){error('#partial-error',err);}
+   finally{cancel.disabled=false;confirm.disabled=false;}
+  };
+ }catch(err){
+  if(dialog.session===session){folder.textContent=t.name;error('#partial-error',err);}
+ }
+}
 function openDeleteEditor(t,original=false){
  deleting=t;$('#delete-form').reset();$('#delete-name').textContent=t.name;
  $('#delete-choice').hidden=original;

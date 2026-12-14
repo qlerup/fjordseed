@@ -1,0 +1,19 @@
+<dialog id="partial-dialog" aria-labelledby="partial-heading">
+ <form id="partial-form">
+  <div class="dialog-heading"><h2 id="partial-heading">Behold færdige filer</h2></div>
+  <div class="dialog-body">
+   <p id="partial-folder"></p>
+   <div id="partial-lists"></div>
+   <p id="partial-warning" class="error" hidden></p>
+   <p id="partial-error" role="alert" class="error" hidden></p>
+   <label id="partial-confirmation" hidden>
+    <input type="checkbox" id="partial-confirm" required>
+    Jeg godkender, at de ufærdige filer slettes permanent, og at torrenten fjernes fra qBittorrent.
+   </label>
+  </div>
+  <div class="dialog-footer">
+   <button type="button" class="secondary close" autofocus>Annuller</button>
+   <button class="primary" id="partial-save" disabled>Godkend og flyt</button>
+  </div>
+ </form>
+</dialog>

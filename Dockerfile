@@ -37,7 +37,7 @@ RUN apk add --no-cache nodejs npm && npm install --global @openai/codex@${CODEX_
 RUN apk add --no-cache py3-libtorrent-rasterbar && /usr/bin/python3 -I -c 'import libtorrent'
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py deletion_events.py bot_upload.py event_notifier.py hub_email.py hub.py runtime.py state.py qbit_rpc.py qbit_worker.py torrent_port.py trackers.py benefits.py covers.py torrent_meta.py rss.py rss_gate.py green_credit.py download_storage.py storage.py storage_browser.py ./
+COPY app.py deletion_events.py bot_upload.py event_notifier.py hub_email.py hub.py runtime.py state.py qbit_rpc.py qbit_worker.py torrent_port.py trackers.py benefits.py covers.py torrent_meta.py rss.py rss_gate.py green_credit.py partial_download.py download_storage.py storage.py storage_browser.py ./
 COPY templates ./templates
 COPY streaming.py ./
 COPY conversion_workflow.py conversion_options.py conversion.py library_conversion.py shared_library.py media_bitrates.py ./

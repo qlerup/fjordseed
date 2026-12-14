@@ -108,6 +108,9 @@ def sync_share_limits(api=None):
         # the files. A persisted policy also survives an app or worker restart.
         from download_storage import read as storage_read, CONFIG as storage_config, transaction
         storage_records=storage_read(storage_config/'download-storage.json',{})
+        from partial_download import reconcile
+        partial_errors=reconcile(api,rows,storage_records,ledger)
+        rows=[r for r in rows if not storage_records.get(r['hash'],{}).get('partial')]
         pending=[r for r in rows if storage_records.get(r['hash'],{}).get('manual_seed_policy')]
         from download_storage import seeder_state, download_root
         for row in pending:
@@ -148,7 +151,7 @@ def sync_share_limits(api=None):
                 forget([row.get(k) for k in ('hash','infohash_v1','infohash_v2')])
                 for key in ('hash','infohash_v1','infohash_v2'):
                     ledger.entries.pop(str(row.get(key) or '').lower(),None)
-        return storage_errors
+        return storage_errors + partial_errors
 
 
 def apply_limits(api,row,action=None):
@@ -335,6 +338,10 @@ def execute(action, data):
         # Once per ten minutes, independently of whether the browser is open.
         stats=call('sync/maindata?rid=0').json().get('server_state',{})
         return {key:stats.get(field) for key,field in (('real_uploaded','alltime_ul'),('real_downloaded','alltime_dl'))}
+    if action in ('library-partial-preview','library-partial-approve'):
+        from partial_download import review
+        with CreditLedger().transaction():
+            return review(call,data,approve=action=='library-partial-approve')
     if action == 'library-create-retained-folder':
         from download_storage import create_retained_folder
         return create_retained_folder(data.get('name'),data.get('plex_library',''))
@@ -353,11 +360,12 @@ def execute(action, data):
             return move_to_seeder(call, data['hash'], data.get('policy'), ledger_clock=ledger)
     if action == 'status':
         from download_storage import seeder_state, download_root, sort_queue
+        from partial_download import available
         library_root = download_root()
         from download_storage import is_saved_original, moving_progress, read as storage_read, CONFIG as storage_config
         storage_entries = storage_read(storage_config/'download-storage.json', {})
         fields = ('hash','name','size','progress','dlspeed','upspeed','state','ratio','num_seeds','num_leechs','num_complete','num_incomplete','eta',
-                  'ratio_limit','share_limit_action','infohash_v1','infohash_v2','completed','tags',
+                  'ratio_limit','share_limit_action','infohash_v1','infohash_v2','completed','amount_left','tags',
                   'seeding_time','seeding_time_limit','uploaded','downloaded','added_on','priority')
         torrents=[]
         with CreditLedger().snapshot() as ledger:
@@ -376,7 +384,10 @@ def execute(action, data):
                 state=seeder_state(row,storage_record,library_root)
                 parent = Path(row.get('save_path') or '.').parent
                 folder = str(parent.relative_to(library_root)) if state == 'library' and parent.is_relative_to(library_root) and parent != library_root else ''
-                torrents.append({**{k:row.get(k) for k in fields},**credit,'retained_folder':folder,'sort_queue':queue.get(row['hash']),
+                torrents.append({**{k:row.get(k) for k in fields},**credit,'retained_folder':folder,
+                    'partial_available':available(row,storage_record),
+                    'partial_pending':bool(storage_record.get('partial') and not storage_record['partial'].get('error')),
+                    'partial_status':storage_record.get('partial',{}).get('status'),'sort_queue':queue.get(row['hash']),
                     'seeder_state':'moving' if state=='seeded' and storage_record.get('manual_seed_policy') else state,
                     'seeding_time_limit':(credit.get('seed_minutes') or SEEDING_MINUTES+credit.get('extra_seed_hours',0)*60) if row.get('share_limit_action')=='RemoveWithContent' and not credit.get('ratio_only',False) else -1,**stop_requirement({**row,**credit}),
                     'saved_original':is_saved_original(row,storage_entries), **seeding_completion(row,credit), **moving_progress(row,storage_entries)})
@@ -493,6 +504,10 @@ def execute(action, data):
     elif action in ('start','stop','delete','delete-files'):
         if not re.fullmatch(r'[a-fA-F0-9]{40}|[a-fA-F0-9]{64}', data.get('hash','')):
             raise ValueError('Invalid hash')
+        from download_storage import read,CONFIG
+        partial=read(CONFIG/'download-storage.json',{}).get(data['hash'].lower(),{}).get('partial')
+        if partial and not partial.get('error'):
+            raise ValueError('Vent på flytningen af de færdige filer.')
         payload = {'hashes':data['hash']}
         if action=='delete' and type(data.get('delete_files',False)) is not bool:
             raise ValueError('Invalid file deletion choice')
@@ -515,6 +530,12 @@ def execute(action, data):
             payload['deleteFiles'] = 'true' if data.get('delete_files',False) else 'false'
         if action=='start':
             from download_storage import files_deleted,prepare_file_restart
+            if partial and partial.get('error'):
+                from download_storage import transaction
+                with transaction() as entries:
+                    entry=entries.get(data['hash'].lower(),{})
+                    if entry.get('partial')==partial:
+                        entry.pop('partial')
             if files_deleted(data['hash'].lower()):
                 prepare_file_restart(data['hash'].lower())
                 call('torrents/recheck',payload)

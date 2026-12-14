@@ -39,6 +39,7 @@
 !static/**
 
 !download_storage.py
+!partial_download.py
 !storage.py
 !storage_mount.py
 !storage_release.py

@@ -777,13 +777,21 @@ def create_app(root=None, testing=False, runtime_factory=Runtime):
 
     @app.post('/api/torrents/<ident>/<action>')
     def torrent_action(ident, action):
-        if action not in ('start','stop','delete','delete-files','ratio','conversion-retry','move-to-seeder','sort-retained') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
+        if action not in ('start','stop','delete','delete-files','partial-preview','partial-approve','ratio','conversion-retry','move-to-seeder','sort-retained') or not re.fullmatch('[a-fA-F0-9]{40}|[a-fA-F0-9]{64}',ident):
             return jsonify(error='Ugyldig handling.'),400
         payload=request.get_json(silent=True)
         if payload is None:
             payload={}
         if not isinstance(payload,dict) or type(payload.get('confirm_early_stop',False)) is not bool:
             return jsonify(error='Ugyldig bekræftelse.'),400
+        if action in ('partial-preview','partial-approve'):
+            data={'hash':ident.lower()}
+            if action=='partial-approve':
+                token=payload.get('token')
+                if payload.get('confirm') is not True or not isinstance(token,str) or not re.fullmatch('[a-f0-9]{64}',token):
+                    return jsonify(error='Gennemgå og godkend fillisten først.'),400
+                data.update(token=token,confirm=True)
+            return invoke('library-'+action,data)
         if action=='sort-retained':
             return invoke('library-sort-retained', {'hash':ident.lower(), 'retained':payload.get('retained',''),'plex_library':payload.get('plex_library','')})
         if action=='move-to-seeder':
