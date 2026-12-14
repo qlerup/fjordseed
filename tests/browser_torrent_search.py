@@ -24,6 +24,8 @@ class Demo(FakeRuntime):
         self.running = True
         self.pattern = ''
         self.added = []
+        self.probes = []
+        self.release = threading.Event()
         self.installed = False
         self.install_polls = 0
 
@@ -60,7 +62,13 @@ class Demo(FakeRuntime):
         if action == 'search-resolve':
             return {'magnet': 'magnet:?xt=urn:btih:'+'a'*40, 'name': 'Ubuntu '+str(data['offset'])}
         if action == 'library-retained-folders': return {'folders': ['Movie', 'Series']}
-        if action == 'search-test': return getattr(self, 'coverage', {'status':'seeder', 'seeds':2})
+        if action == 'search-test':
+            index = data['offset']
+            self.probes.append(index)
+            self.release.wait(timeout=10)
+            statuses = [{'status':'seeder','seeds':2}, {'status':'complete'},
+                        {'status':'partial','percent':37}, {'status':'timeout'}, {'status':'peer'}]
+            return getattr(self, 'coverage', statuses[index % len(statuses)])
         if action == 'add': self.added.append(data)
         return {'ok': True}
 
@@ -95,6 +103,21 @@ with tempfile.TemporaryDirectory() as folder:
             page.locator('#search-submit').click()
             expect(page.locator('.search-result')).to_have_count(10)
             expect(page.locator('#search-page')).to_have_text('Side 1 af 6')
+            expect(page.locator('.search-probe[data-status=testing]')).to_have_count(5)
+            expect(page.locator('.search-probe[data-status=queued]')).to_have_count(5)
+            # Hent joins a running check, and the next five jobs start without user action.
+            page.locator('.search-result button[data-download-key]').first.click()
+            expect(page.locator('#search-folder-save')).to_be_disabled()
+            runtime.release.set()
+            expect(page.locator('#search-coverage')).to_contain_text('2 seeders')
+            page.get_by_role('button', name='Annuller', exact=True).click()
+            expect(page.locator('#search-scan-progress')).to_contain_text('51 af 51 testet',timeout=15000)
+            assert sorted(runtime.probes[:5]) == list(range(5)), runtime.probes
+            assert sorted(runtime.probes) == list(range(51))
+            assert not runtime.added
+            for index, status in enumerate(('seeder','complete','partial','timeout','peer')):
+                expect(page.locator('.search-probe').nth(index)).to_have_attribute('data-status',status)
+            assert page.locator('.search-probe').first.evaluate("e=>getComputedStyle(e,'::before').backgroundColor")=='rgb(54, 204, 146)'
             expect(page.locator('#search-thinking')).to_be_visible()
             expect(page.locator('#search-results')).to_have_attribute('aria-busy', 'true')
             expect(page.locator('.search-result').nth(0)).to_contain_text('EZTV')
@@ -115,6 +138,8 @@ with tempfile.TemporaryDirectory() as folder:
             page.locator('#search-next').click()
             expect(page.locator('.search-result')).to_have_count(1)
             expect(page.locator('#search-page')).to_have_text('Side 2 af 2')
+            expect(page.locator('.search-probe')).to_have_attribute('data-status','seeder')
+            assert len(runtime.probes)==51
             page.evaluate("Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedMagnet=text;}}})")
             page.get_by_role('button',name='Kopiér magnetlink til ').click()
             expect(page.locator('#toast')).to_have_text('Magnetlink kopieret')
@@ -126,7 +151,7 @@ with tempfile.TemporaryDirectory() as folder:
             expect(page.locator('.search-magnet-fallback')).to_have_value('magnet:?xt=urn:btih:'+'a'*40)
             assert not runtime.added
             page.get_by_role('button', name='Test forbindelse').click()
-            expect(page.locator('.search-probe')).to_have_text('Forbundet til 2 seeders med hele pakken.')
+            expect(page.locator('.search-probe')).to_have_text('Hele pakken · 2 seedere')
             runtime.rpc.assert_any_call('search-test', {'id': 123, 'offset': 50})
             page.locator('.search-result button[data-download-key]').click()
             expect(page.locator('#search-folder-dialog')).to_be_visible()

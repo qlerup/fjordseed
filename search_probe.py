@@ -29,14 +29,17 @@ def probe(source, api):
             if row.get('availability', -1) > 0 and row.get('num_leechs', 0):
                 return {'status': 'partial', 'percent': int(100 * row['availability'])}
 
-    with open('/tmp/fjordseed-probe.lock', 'a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ValueError('En forbindelsestest kører allerede. Prøv igen om lidt.') from None
-        ready()
-        with tempfile.TemporaryDirectory(prefix='fjordseed-probe-') as folder:
-            return run_probe(Path(folder), magnet)
+    # Five background tests plus one slot for an explicit check.
+    for slot in range(6):
+        with open(f'/tmp/fjordseed-probe-{slot}.lock', 'a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                continue
+            ready()
+            with tempfile.TemporaryDirectory(prefix='fjordseed-probe-') as folder:
+                return run_probe(Path(folder), magnet)
+    raise ValueError('Alle forbindelsestests er i brug. Prøv igen om lidt.')
 
 
 def run_probe(root, magnet):

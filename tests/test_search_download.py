@@ -126,3 +126,31 @@ def test_piece_coverage_counts_unique_pieces_and_never_rounds_up():
     assert coverage([4, 4, 0, 0]) == {'status': 'partial', 'percent': 50}
     assert coverage([1] * 999 + [0]) == {'status': 'partial', 'percent': 99}
     assert coverage([1, 1, 2]) == {'status': 'complete'}
+
+
+def test_parallel_probes_keep_one_slot_for_manual_check(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Event
+    import search_probe
+    import qbit_worker
+
+    monkeypatch.setattr(qbit_worker, 'ready', lambda: None)
+    monkeypatch.setattr(search_probe, 'open', lambda path, mode: (tmp_path / Path(path).name).open(mode), raising=False)
+    api = Mock(return_value=Mock(json=lambda: []))
+    started, release = Barrier(6, timeout=10), Event()
+
+    def hold(root, magnet):
+        started.wait()
+        release.wait(timeout=10)
+        return {'status': 'timeout'}
+
+    monkeypatch.setattr(search_probe, 'run_probe', hold)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        running = [pool.submit(search_probe.probe, {'magnet': MAGNET}, api) for _ in range(5)]
+        try:
+            started.wait()
+            monkeypatch.setattr(search_probe, 'run_probe', lambda *_: {'status': 'peer'})
+            assert search_probe.probe({'magnet': MAGNET}, api) == {'status': 'peer'}
+        finally:
+            release.set()
+        assert all(task.result() == {'status': 'timeout'} for task in running)

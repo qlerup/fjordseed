@@ -9,6 +9,8 @@ from flask import Blueprint, jsonify, request, session
 def register(app, state, runtime):
     bp = Blueprint('torrent_search', __name__, url_prefix='/api/search')
     jobs, lock = {}, threading.RLock()
+    # Leave web workers free for status, navigation and foreground actions.
+    automatic = threading.BoundedSemaphore(5)
 
     def rpc(action, data):
         with state.lock:
@@ -53,14 +55,14 @@ def register(app, state, runtime):
             # One job per browser session; old searches must not consume the
             # native five-search limit or leak results to another session.
             for token, job in list(jobs.items()):
-                if job['owner'] == owner or time.monotonic() - job['created'] > 600:
+                if job['owner'] == owner or time.monotonic() - job['last_active'] > 600:
                     rpc('search-delete', job_data(job))
                     del jobs[token]
             if len(jobs) >= 5:
                 raise ValueError('Der er allerede fem søgninger. Prøv igen om lidt.')
             result = rpc('search-start', {'pattern': data.get('pattern'), 'plugin': data.get('plugin', 'enabled')})
             token = secrets.token_hex(16)
-            jobs[token] = {'id': result['id'], 'owner': owner, 'created': time.monotonic(),
+            jobs[token] = {'id': result['id'], 'owner': owner, 'last_active': time.monotonic(),
                            'session': result.get('_search_session', {})}
         return jsonify(token=token)
 
@@ -71,14 +73,26 @@ def register(app, state, runtime):
             job = jobs.get(token)
             if not job or job['owner'] != session.get('search_owner'):
                 return jsonify(error='Søgningen findes ikke. Start en ny søgning.'), 404
-            if time.monotonic() - job['created'] > 600:
+            if time.monotonic() - job['last_active'] > 600:
                 raise ValueError('Søgningen er udløbet. Søg igen.')
-            params = job_data(job, offset=integer(body().get('offset')))
+            data = body()
+            params = job_data(job, offset=integer(data.get('offset')))
+            background = data.get('automatic') is True
+            if background:
+                # A long result list may take more than ten minutes to scan.
+                job['last_active'] = time.monotonic()
         # Polling, other searches and VPN supervision must continue during the probe.
         with state.lock:
             if not state.get()['enabled']:
                 raise ValueError('Start seedboxen med en aktiv VPN først.')
-        return jsonify(public(runtime.rpc('search-test', params)))
+        if not background:
+            return jsonify(public(runtime.rpc('search-test', params)))
+        if not automatic.acquire(blocking=False):
+            return jsonify(status='busy')
+        try:
+            return jsonify(public(runtime.rpc('search-test', params)))
+        finally:
+            automatic.release()
 
     @bp.route('/<token>', methods=['GET', 'POST'])
     def job_action(token):
@@ -97,7 +111,7 @@ def register(app, state, runtime):
                 raise ValueError('Ugyldig side eller minimum for seeders.') from None
             if not 0 <= minimum <= 1000000:
                 raise ValueError('Minimum seeders skal være et helt tal mellem 0 og 1000000.')
-            if time.monotonic() - job['created'] > 600 and action != 'delete':
+            if time.monotonic() - job['last_active'] > 600 and action != 'delete':
                 rpc('search-delete', job_data(job))
                 del jobs[token]
                 raise ValueError('Søgningen er udløbet. Søg igen.')

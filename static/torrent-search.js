@@ -9,21 +9,30 @@
  function thinking(value){$('#search-thinking').hidden=!value;$('#search-results').setAttribute('aria-busy',String(value));}
  function running(value){$('#search-stop').hidden=!value;thinking(value);}
  function updateDownloadButton(button){const status=downloads.get(button.dataset.downloadKey);button.disabled=!!status;button.textContent=status==='added'?'Tilføjet':status==='pending'?'Henter…':'Hent';}
- const reports=new Map();
- let testing=null,selectedDownload=null;
+ const reports=new Map(),inFlight=new Map();
+ const scanProgress=$('#search-scan-progress');
+ let pending=new Set(),totalFound=0,automatic=0,foreground=false,selectedDownload=null;
  const folderDialog=$('#search-folder-dialog'),folderForm=$('#search-folder-form');
  const save=$('#search-folder-save');
+ const coverage=$('#search-coverage'),override=$('#search-override'),accept=$('#search-accept-risk');
  function updateProbe(button,report){
-  button.disabled=!!testing;
-  report.textContent=reports.get(button.dataset.probe)||'';
-  report.hidden=!report.textContent;
+  const key=button.dataset.probe,result=reports.get(key);
+  const testing=inFlight.has(key);
+  button.disabled=testing||foreground;
+  report.dataset.status=testing?'testing':result?.status||'queued';
+  report.textContent=testing?'Tester via VPN…':result?.label||'Venter på test';
  }
  function refreshProbes(){
   for(const button of document.querySelectorAll('#search-results [data-probe]')){
    updateProbe(button,button.closest('.search-result').querySelector('.search-probe'));
   }
+  scanProgress.hidden=!totalFound;
+  if(totalFound){
+   let complete=0;
+   for(const result of reports.values())if(result.safe)complete++;
+   scanProgress.textContent=reports.size+' af '+totalFound+' testet · '+complete+' med alle dele tilgængelige';
+  }
  }
- const coverage=$('#search-coverage'),override=$('#search-override'),accept=$('#search-accept-risk');
  function describe(result){
   if(result.status==='seeder')return 'Forbundet til '+result.seeds+(result.seeds===1?' seeder':' seeders')+' med hele pakken.';
   if(result.status==='complete')return 'Alle dele findes tilsammen hos de tilsluttede brugere. Ingen enkelt seeder er bekræftet.';
@@ -31,25 +40,64 @@
   if(result.status==='peer')return 'Kontakt opnået. Det kunne ikke bekræftes, at alle dele er tilgængelige.';
   return 'Ingen bekræftet kontakt inden for 30 sekunder.';
  }
- async function scan(item){
-  const {job,resultOffset,downloadKey}=item;
-  // Share an in-flight test of this result. A closed dialog must never update its successor.
-  while(testing){
-   if(testing.key===downloadKey)return testing.promise;
-   await testing.promise;
-   if(item!==selectedDownload||!folderDialog.open)return;
+ function label(result){
+  switch(result.status){
+   case 'seeder':return 'Hele pakken · '+result.seeds+(result.seeds===1?' seeder':' seedere');
+   case 'complete':return 'Hele pakken · fordelt på flere brugere';
+   case 'partial':return result.percent+' % tilgængeligt · dele mangler';
+   case 'peer':return 'Kontakt · hele pakken er ikke bekræftet';
+   default:return 'Ingen bekræftet kontakt';
   }
-  reports.set(downloadKey,'Tjekker tilgængelighed via VPN…');
-  const promise=post('/api/search/'+job+'/test',{offset:resultOffset})
-   .then(result=>({safe:['seeder','complete'].includes(result.status),text:describe(result)}))
-   .catch(e=>({safe:false,text:'Kunne ikke bekræfte hele pakken. '+e.message}))
-   .then(report=>{
-    if(job===token)reports.set(downloadKey,report.text);
-    return report;
-   }).finally(()=>{testing=null;refreshProbes();});
-  testing={key:downloadKey,promise};
-  refreshProbes();
+ }
+ async function requestTest(job,resultOffset,background){
+  try{
+   while(job===token){
+    const payload={offset:resultOffset};
+    if(background)payload.automatic=true;
+    const result=await post('/api/search/'+job+'/test',payload);
+    if(result.status==='busy'){
+     await new Promise(resolve=>setTimeout(resolve,1500));
+     continue;
+    }
+    return {status:result.status,safe:['seeder','complete'].includes(result.status),label:label(result),text:describe(result)};
+   }
+  }catch(e){
+   return {status:'error',safe:false,label:'Test mislykkedes · prøv igen',text:'Test mislykkedes. '+e.message};
+  }
+ }
+ function scan({job,resultOffset,downloadKey},background=false){
+  if(inFlight.has(downloadKey))return inFlight.get(downloadKey);
+  pending.delete(resultOffset);
+  if(background)automatic++;else foreground=true;
+  const promise=requestTest(job,resultOffset,background).then(report=>{
+   if(job===token&&report)reports.set(downloadKey,report);
+   return report;
+  }).finally(()=>{
+   inFlight.delete(downloadKey);
+   if(background)automatic--;else foreground=false;
+   pump();
+  });
+  inFlight.set(downloadKey,promise);
+  if(!background)refreshProbes();
   return promise;
+ }
+ function pump(){
+  while(token&&automatic<5&&pending.size){
+   const resultOffset=pending.values().next().value;
+   scan({job:token,resultOffset,downloadKey:token+':'+resultOffset},true);
+  }
+  refreshProbes();
+ }
+ function enqueue(data){
+  // Native offsets remain stable across pages, seeder filters and additional results.
+  const count=Number(data.unfiltered_total??data.total)||0;
+  if(count<totalFound)return;
+  for(let i=totalFound;i<count;i++)pending.add(i);
+  totalFound=count;
+  // Prioritise the current page when a filter hides earlier native results.
+  const visible=(data.results||[]).map(row=>row.result_index).filter(i=>pending.has(i));
+  if(visible.length)pending=new Set([...visible,...pending]);
+  pump();
  }
  async function checkDownload(item){
   save.disabled=true;
@@ -106,6 +154,7 @@
  }
  function render(data){
   const target=$('#search-results');target.replaceChildren();
+  enqueue(data);
   for(const [index,result] of (data.results||[]).entries()){
    const row=node('article','search-result'),info=node('div','search-result-info'),meta=node('div','search-result-meta');
    info.append(node('h3','',result.fileName||'Unavngivet torrent'));
@@ -130,10 +179,9 @@
    test.type='button';
    test.dataset.probe=downloadKey;
    const report=node('p','small search-probe');
-   report.setAttribute('role','status');
    info.append(report);
    updateProbe(test,report);
-   test.onclick=()=>{if(!testing)scan({job,resultOffset,downloadKey});};
+   test.onclick=()=>{if(!foreground)scan({job,resultOffset,downloadKey});};
    const copy=node('button','secondary','Kopiér magnetlink');copy.type='button';
    copy.setAttribute('aria-label','Kopiér magnetlink til '+(result.fileName||'torrent'));
    copy.onclick=async()=>{
@@ -202,7 +250,7 @@
  $('#search-install-all').onclick=()=>install('all');
  $('#search-form').onsubmit=async event=>{
   event.preventDefault();if(loading||installing)return;loading=true;$('#search-submit').disabled=true;$('#search-error').hidden=true;
-  const version=++generation;clearTimeout(timer);token=null;offset=0;downloads.clear();reports.clear();running(false);thinking(true);
+  const version=++generation;clearTimeout(timer);token=null;offset=0;downloads.clear();reports.clear();pending.clear();totalFound=0;scanProgress.hidden=true;running(false);thinking(true);
   $('#search-copy-fallback')?.remove();
   $('#search-results').replaceChildren();$('#search-prev').hidden=true;$('#search-next').hidden=true;$('#search-page').textContent='';message('Starter søgning…');
   try{const data=await post('/api/search',{pattern:$('#search-query').value,plugin:$('#search-engine').value});token=data.token;await poll(version);}
