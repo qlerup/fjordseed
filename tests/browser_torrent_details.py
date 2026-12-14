@@ -6,7 +6,7 @@ source=(root/'static/app.js').read_text(encoding='utf-8')
 start=source.index('function torrentStatus(')
 end=source.index('function renderFlow(')
 code="const current={ready:true}; const $=s=>document.querySelector(s); function node(tag,cls,text){const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;return n;} function benefitView(){return node('div');}"+source[start:end]
-code+=source[source.index('function size(n)'):source.index('function benefitView(')]
+code+=source[source.index('function size(n,'):source.index('function benefitView(')]
 torrents=[{'hash':str(i)*40,'name':('Very.long.torrent.name.'*8 if i==1 else 'Linux ISO '+str(i)),
            'state':'uploading','upspeed':1024,'progress':1,'size':1024**3,'uploaded':1024**2,
            'ratio':.25,'ratio_limit':1,'seeding_time':3600,'seeding_time_limit':3000,
@@ -89,6 +89,28 @@ with sync_playwright() as p:
   assert not errors,errors
   folder=root/'test-results';folder.mkdir(exist_ok=True)
   page.screenshot(path=str(folder/f'torrent-details-{width}.png'),full_page=True)
+  if width==390:
+   page.evaluate('''() => {
+    document.documentElement.dataset.theme='nordic';
+    document.querySelector('main').className='downloads-page';
+   }''')
+   page.add_style_tag(content=(root/'static/nordic.css').read_text(encoding='utf-8'))
+   page.evaluate('''() => {
+    const torrents=Array.from({length:218},(_,i)=>({hash:String(i),name:'Mobile '+i,
+     state:'metaDL',progress:0,dlspeed:0,upspeed:0,added_on:i}));
+    renderDownloadLists({torrents});
+    const list=document.querySelector('#manual-inactive-list');
+    const banners=[...list.children],observer=new MutationObserver(()=>{});
+    observer.observe(list,{childList:true});
+    for(let i=1;i<=5;i++){
+     torrents[217].progress=i/10;
+     renderDownloadLists({torrents});
+    }
+    if(banners.length!==5 || observer.takeRecords().length || banners.some((b,i)=>b!==list.children[i]))
+     throw Error('A status poll detached a mobile banner');
+    observer.disconnect();
+   }''')
+   expect(page.locator('#manual-inactive-list .torrent-progress').first).to_contain_text('50.0 %')
   page.close()
  browser.close()
 print('PASS collapsed defaults, independent manual/RSS disclosure, refresh persistence, keyboard/focus, and mobile/desktop layout')

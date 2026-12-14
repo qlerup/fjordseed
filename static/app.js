@@ -211,9 +211,18 @@ function torrentBannerVariant(t){
  for(const character of String(t.hash||t.name||''))hash=(Math.imul(hash,31)+character.codePointAt(0))|0;
  return (hash>>>0)%10+1;
 }
-function card(t){const row=node('article','torrent'),head=node('div','torrent-head');
- row.dataset.banner=String(torrentBannerVariant(t));
- if(t.cover&&/^\/api\/covers\/[a-f0-9]{64}$/.test(t.cover)){const cover=node('img','torrent-cover');cover.src=t.cover;cover.alt='';cover.width=64;cover.height=96;cover.loading='lazy';cover.decoding='async';cover.onerror=()=>{cover.remove();row.classList.remove('has-cover');};row.classList.add('has-cover');row.append(cover);}
+function card(t,row){
+ // Keep the article and its masked ::before banner mounted during status polls.
+ if(!row){
+  row=node('article','torrent');
+  row.dataset.banner=String(torrentBannerVariant(t));
+  row.dataset.torrentKey=t.hash||t.name;
+ }else{
+  row.replaceChildren();
+  row.classList.remove('has-cover','torrent-exact-match');
+ }
+ const head=node('div','torrent-head');
+ if(t.cover&&/^\/api\/covers\/[a-f0-9]{64}$/.test(t.cover)){const cover=node('img','torrent-cover');cover.src=t.cover;cover.alt='';cover.width=64;cover.height=96;cover.loading='lazy';cover.decoding='async';cover.onerror=()=>{if(cover.parentNode===row){cover.remove();row.classList.remove('has-cover');}};row.classList.add('has-cover');row.append(cover);}
  const heading=node('h3'),titleToggle=node('button','torrent-title-toggle');titleToggle.type='button';
  const arrow=node('span','torrent-chevron');arrow.setAttribute('aria-hidden','true');
  titleToggle.append(arrow,node('span','torrent-name',t.name));heading.append(titleToggle);head.append(heading);const actions=node('div','torrent-actions');for(const [action,label] of [(['pausedUP','pausedDL','stoppedUP','stoppedDL'].includes(t.state)?['start','Start']:['stop','Pause']),['ratio','Ratio'],['delete','Fjern']]){const b=node('button','secondary',label);b.type='button';b.dataset.torrentAction=action;b.disabled=!current.ready||(action==='start'||action==='stop')&&t.state==='moving';b.setAttribute('aria-label',label+' '+t.name);b.onclick=async()=>{if(action==='ratio'){openRatioEditor(t);return;}if(action==='delete'){openDeleteEditor(t);return;}if(action==='stop'&&t.seeding_requirement_met!==true){stopping=t;$('#stop-name').textContent=t.name;$('#stop-warning').textContent=seedingWarning(t);$('#stop-error').hidden=true;$('#stop-dialog').showModal();return;}b.disabled=true;try{await api(`/api/torrents/${t.hash}/${action}`,{method:'POST'});await refresh();}catch(e){toast(e.message);}finally{b.disabled=false;}};actions.append(b);}const key=t.hash||t.name;
@@ -278,15 +287,19 @@ function renderDownloadLists(data,filter='manual'){
   const pageCount=Math.max(1,Math.ceil(items.length/5));
   pages[key]=Math.max(1,Math.min(pages[key]??1,pageCount));
   const start=(pages[key]-1)*5,list=$('#'+listId);
-  list.replaceChildren(...items.slice(start,start+5).map(t=>{
-   const row=card(t);
+  const visible=items.slice(start,start+5);
+  visible.forEach((t,index)=>{
+   const previous=list.children[index];
+   const row=card(t,previous?.dataset.torrentKey===keyOf(t)?previous:null);
    if(exactQuery&&String(t.name||'').trim().toLocaleLowerCase('da-DK')===exactQuery){
     row.classList.add('torrent-exact-match');
     const heading=row.querySelector('.torrent-head h3')||row;
     heading.prepend(node('span','torrent-exact-badge','Pr\u00e6cist match'));
    }
-   return row;
-  }));
+   if(!previous)list.append(row);
+   else if(previous!==row)previous.replaceWith(row);
+  });
+  while(list.children.length>visible.length)list.lastElementChild.remove();
   if(typeof document==='undefined')return;
   let pager=$('#'+key+'-pagination');
   if(!pager&&pageCount<=1)return;
