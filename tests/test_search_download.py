@@ -118,3 +118,11 @@ def test_probe_uses_matching_live_connection_without_changing_download():
     api = Mock(return_value=Mock(json=lambda: [{'hash': HASH, 'num_seeds': 2}]))
     assert probe({'magnet': MAGNET}, api) == {'status':'seeder', 'seeds':2}
     api.assert_called_once_with('torrents/info')
+
+
+def test_piece_coverage_counts_unique_pieces_and_never_rounds_up():
+    from search_probe import coverage
+    assert coverage([]) == {'status': 'peer'}
+    assert coverage([4, 4, 0, 0]) == {'status': 'partial', 'percent': 50}
+    assert coverage([1] * 999 + [0]) == {'status': 'partial', 'percent': 99}
+    assert coverage([1, 1, 2]) == {'status': 'complete'}

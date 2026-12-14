@@ -1,7 +1,7 @@
 <section id="search-view" hidden aria-labelledby="search-heading">
   <div class="section-heading"><h2 id="search-heading">Søg efter torrents</h2><button type="button" class="secondary" id="search-engines-toggle" aria-expanded="false" aria-controls="search-engines">Søgemaskiner</button></div>
   <p class="muted">Søg gennem qBittorrents søgemaskiner, og vælg det, du vil hente. Søgningen går gennem din VPN.</p>
-  <p class="muted small">Vælg en mappe med Hent, eller test forbindelsen først. Seeding stopper automatisk efter download, og filerne gemmes i din valgte FjordFlix/Plex-mappe.</p>
+  <p class="muted small">Hent tjekker, om alle dele er tilgængelige, mens du vælger mappe. Seeding stopper automatisk efter download, og filerne gemmes i din valgte FjordFlix/Plex-mappe.</p>
   <div id="search-engines" class="search-engines" hidden>
     <h3>Dine søgemaskiner</h3><p id="search-engine-status" class="muted small" role="status"></p>
     <button type="button" class="primary" id="search-install-all">Tilføj alle søgemaskiner</button>
@@ -26,6 +26,8 @@
         <button type="button" class="quiet close" aria-label="Luk">×</button></div>
       <div class="dialog-body">
         <p id="search-folder-name"></p>
+        <p id="search-coverage" role="status" aria-live="polite"></p>
+        <label id="search-override" hidden><input type="checkbox" id="search-accept-risk"> Hent alligevel, selv om download kan gå i stå</label>
         {{ retained_picker('search') }}
         <p id="search-folder-error" class="error" role="alert" hidden></p>
       </div>

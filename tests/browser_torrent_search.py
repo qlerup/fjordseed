@@ -60,7 +60,7 @@ class Demo(FakeRuntime):
         if action == 'search-resolve':
             return {'magnet': 'magnet:?xt=urn:btih:'+'a'*40, 'name': 'Ubuntu '+str(data['offset'])}
         if action == 'library-retained-folders': return {'folders': ['Movie', 'Series']}
-        if action == 'search-test': return {'status': 'seeder', 'seeds': 2}
+        if action == 'search-test': return getattr(self, 'coverage', {'status':'seeder', 'seeds':2})
         if action == 'add': self.added.append(data)
         return {'ok': True}
 
@@ -126,16 +126,33 @@ with tempfile.TemporaryDirectory() as folder:
             expect(page.locator('.search-magnet-fallback')).to_have_value('magnet:?xt=urn:btih:'+'a'*40)
             assert not runtime.added
             page.get_by_role('button', name='Test forbindelse').click()
-            expect(page.locator('.search-probe')).to_have_text('Forbundet til 2 seeders.')
+            expect(page.locator('.search-probe')).to_have_text('Forbundet til 2 seeders med hele pakken.')
             runtime.rpc.assert_any_call('search-test', {'id': 123, 'offset': 50})
             page.locator('.search-result button[data-download-key]').click()
             expect(page.locator('#search-folder-dialog')).to_be_visible()
+            expect(page.locator('#search-coverage')).to_contain_text('2 seeders')
+            expect(page.locator('#search-folder-save')).to_be_enabled()
             assert not runtime.added
             page.get_by_role('button', name='Annuller', exact=True).click()
             expect(page.locator('#search-folder-dialog')).to_be_hidden()
+            page.set_viewport_size({'width':390,'height':844})
+            for status, message, blocked in [('complete','Alle dele',False), ('timeout','Ingen bekræftet kontakt',True)]:
+                runtime.coverage={'status':status}
+                page.locator('.search-result button[data-download-key]').click()
+                expect(page.locator('#search-coverage')).to_contain_text(message)
+                assert page.locator('#search-folder-save').is_disabled() == blocked
+                page.get_by_role('button', name='Annuller', exact=True).click()
+                expect(page.locator('#search-folder-dialog')).to_be_hidden()
+            runtime.coverage={'status':'partial','percent':37}
             assert not runtime.added
             page.locator('.search-result button[data-download-key]').click()
             page.locator('#search-retained').select_option('Series', force=True)
+            expect(page.locator('#search-coverage')).to_contain_text('37 %')
+            expect(page.locator('#search-folder-save')).to_be_disabled()
+            page.locator('#search-folder-form').evaluate('f=>f.requestSubmit()')
+            assert not runtime.added
+            page.locator('#search-accept-risk').check()
+            expect(page.locator('#search-folder-save')).to_be_enabled()
             page.locator('#search-folder-save').click()
             expect(page.locator('.search-result button[data-download-key]')).to_have_text('Tilføjet')
             expect(page.locator('.search-result button[data-download-key]')).to_be_disabled()

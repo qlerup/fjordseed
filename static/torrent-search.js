@@ -10,11 +10,11 @@
  function running(value){$('#search-stop').hidden=!value;thinking(value);}
  function updateDownloadButton(button){const status=downloads.get(button.dataset.downloadKey);button.disabled=!!status;button.textContent=status==='added'?'Tilføjet':status==='pending'?'Henter…':'Hent';}
  const reports=new Map();
- let testing=false,selectedDownload=null;
+ let testing=null,selectedDownload=null;
  const folderDialog=$('#search-folder-dialog'),folderForm=$('#search-folder-form');
  const save=$('#search-folder-save');
  function updateProbe(button,report){
-  button.disabled=testing;
+  button.disabled=!!testing;
   report.textContent=reports.get(button.dataset.probe)||'';
   report.hidden=!report.textContent;
  }
@@ -23,8 +23,48 @@
    updateProbe(button,button.closest('.search-result').querySelector('.search-probe'));
   }
  }
- folderDialog.onclose=()=>{delete $('#search-retained').dataset.loaded;};
- folderDialog.oncancel=event=>{if(save.disabled)event.preventDefault();};
+ const coverage=$('#search-coverage'),override=$('#search-override'),accept=$('#search-accept-risk');
+ function describe(result){
+  if(result.status==='seeder')return 'Forbundet til '+result.seeds+(result.seeds===1?' seeder':' seeders')+' med hele pakken.';
+  if(result.status==='complete')return 'Alle dele findes tilsammen hos de tilsluttede brugere. Ingen enkelt seeder er bekræftet.';
+  if(result.status==='partial')return 'Kun '+result.percent+' % af pakken blev fundet hos de tilsluttede brugere.';
+  if(result.status==='peer')return 'Kontakt opnået. Det kunne ikke bekræftes, at alle dele er tilgængelige.';
+  return 'Ingen bekræftet kontakt inden for 30 sekunder.';
+ }
+ async function scan(item){
+  const {job,resultOffset,downloadKey}=item;
+  // Share an in-flight test of this result. A closed dialog must never update its successor.
+  while(testing){
+   if(testing.key===downloadKey)return testing.promise;
+   await testing.promise;
+   if(item!==selectedDownload||!folderDialog.open)return;
+  }
+  reports.set(downloadKey,'Tjekker tilgængelighed via VPN…');
+  const promise=post('/api/search/'+job+'/test',{offset:resultOffset})
+   .then(result=>({safe:['seeder','complete'].includes(result.status),text:describe(result)}))
+   .catch(e=>({safe:false,text:'Kunne ikke bekræfte hele pakken. '+e.message}))
+   .then(report=>{
+    if(job===token)reports.set(downloadKey,report.text);
+    return report;
+   }).finally(()=>{testing=null;refreshProbes();});
+  testing={key:downloadKey,promise};
+  refreshProbes();
+  return promise;
+ }
+ async function checkDownload(item){
+  save.disabled=true;
+  coverage.textContent='Tjekker, om hele pakken er tilgængelig… Scanningen kan tage 30 sekunder.';
+  override.hidden=true;
+  accept.checked=false;
+  const report=await scan(item);
+  if(!report||selectedDownload!==item||!folderDialog.open)return;
+  coverage.textContent=report.text;
+  override.hidden=report.safe;
+  save.disabled=!report.safe;
+ }
+ accept.onchange=()=>{if(!override.hidden)save.disabled=!accept.checked;};
+ folderDialog.onclose=()=>{selectedDownload=null;delete $('#search-retained').dataset.loaded;};
+ folderDialog.oncancel=event=>{if(downloads.get(selectedDownload?.downloadKey)==='pending')event.preventDefault();};
  folderForm.onsubmit=async event=>{
   event.preventDefault();
   if(save.disabled||!selectedDownload)return;
@@ -33,6 +73,7 @@
   if(!retained){error('#search-folder-error',new Error('Vælg en mappe.'));return;}
   save.disabled=true;
   folderForm.querySelectorAll('.close').forEach(button=>button.disabled=true);
+  accept.disabled=true;
   downloads.set(downloadKey,'pending');
   try{
    const result=await post('/api/search/'+job,{action:'download',offset:resultOffset,
@@ -43,6 +84,7 @@
    refresh().catch(e=>toast(e.message));
   }catch(e){downloads.delete(downloadKey);error('#search-folder-error',e);}
   finally{
+   accept.disabled=false;
    save.disabled=false;
    folderForm.querySelectorAll('.close').forEach(button=>button.disabled=false);
    $('#search-results').querySelectorAll('button[data-download-key]').forEach(updateDownloadButton);
@@ -82,6 +124,7 @@
     $('#search-folder-error').hidden=true;
     folderDialog.showModal();
     retainedFields('search',true);
+    checkDownload(selectedDownload);
    };
    const test=node('button','secondary','Test forbindelse');
    test.type='button';
@@ -90,21 +133,7 @@
    report.setAttribute('role','status');
    info.append(report);
    updateProbe(test,report);
-   test.onclick=async()=>{
-    if(testing)return;
-    testing=true;
-    reports.set(downloadKey,'Tester via VPN… Det kan tage 30 sekunder.');
-    refreshProbes();
-    try{
-     const result=await post('/api/search/'+job+'/test',{offset:resultOffset});
-     if(job!==token)return;
-     const status=result.status==='seeder'
-      ?'Forbundet til '+result.seeds+(result.seeds===1?' seeder.':' seeders.')
-      :result.status==='peer'?'En peer svarede. Ingen seeder bekræftet.':'Ingen kontakt inden for 30 sekunder. Prøv igen senere.';
-     reports.set(downloadKey,status);
-    }catch(e){if(job===token)reports.set(downloadKey,e.message);}
-    finally{testing=false;refreshProbes();}
-   };
+   test.onclick=()=>{if(!testing)scan({job,resultOffset,downloadKey});};
    const copy=node('button','secondary','Kopiér magnetlink');copy.type='button';
    copy.setAttribute('aria-label','Kopiér magnetlink til '+(result.fileName||'torrent'));
    copy.onclick=async()=>{

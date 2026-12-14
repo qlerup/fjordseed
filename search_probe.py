@@ -1,19 +1,17 @@
-"""Check peer reachability in a short-lived, metadata-only VPN client."""
+"""Measure instantaneous piece coverage without requesting file data."""
 import base64
 import fcntl
-import socket
+import json
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 
-import requests
-
-from torrent_meta import magnet_meta, torrent_magnet, torrent_meta
-
 
 def probe(source, api):
     from qbit_worker import ready
+    from torrent_meta import magnet_meta, torrent_magnet, torrent_meta
 
     magnet = source.get('magnet')
     if not magnet:
@@ -26,8 +24,10 @@ def probe(source, api):
         if any(row.get(k) in hashes for k in ('hash', 'infohash_v1', 'infohash_v2')):
             if row.get('num_seeds', 0) > 0:
                 return {'status': 'seeder', 'seeds': row['num_seeds']}
-            if row.get('num_leechs', 0) > 0:
-                return {'status': 'peer'}
+            if row.get('availability', -1) >= 1 and row.get('num_leechs', 0):
+                return {'status': 'complete'}
+            if row.get('availability', -1) > 0 and row.get('num_leechs', 0):
+                return {'status': 'partial', 'percent': int(100 * row['availability'])}
 
     with open('/tmp/fjordseed-probe.lock', 'a') as lock:
         try:
@@ -40,67 +40,70 @@ def probe(source, api):
 
 
 def run_probe(root, magnet):
-    from qbit_worker import configure, ready
+    from qbit_worker import ready
 
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        port = sock.getsockname()[1]
-    configure(0, root=root, web_port=port, save_path=str(root))
-    base = f'http://127.0.0.1:{port}/'
-    process = subprocess.Popen(['qbittorrent-nox', f'--profile={root}', f'--webui-port={port}'],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        with requests.Session() as client:
-            client.trust_env = False
-            client.headers['Referer'] = base
-
-            def request(path, data=None):
-                if process.poll() is not None:
-                    raise ValueError('Testklienten stoppede. Prøv igen.')
-                response = client.request('GET' if data is None else 'POST', base+'api/v2/'+path,
-                                          data=data, timeout=2, allow_redirects=False)
-                response.raise_for_status()
-                return response
-
-            startup = time.monotonic() + 5
-            while True:
-                try:
-                    prefs = request('app/preferences').json()
-                    break
-                except requests.ConnectionError:
-                    if time.monotonic() >= startup:
-                        raise ValueError('Testklienten kunne ikke starte.') from None
-                    time.sleep(.15)
-            if prefs.get('current_network_interface') != 'tun0' or prefs.get('upnp') is not False:
-                raise ValueError('Testklienten mangler en sikker VPN-forbindelse.')
-            ready()
-            # Even a .torrent is tested as a magnet. Stop before fetching any file pieces.
-            request('torrents/add', {'urls': magnet, 'savepath': str(root),
-                                     'stopCondition': 'MetadataReceived', 'stopped': 'false'})
-            deadline = time.monotonic() + 30
-            observed = False
+    # Alpine packages the bindings for its system Python, separate from the app.
+    with subprocess.Popen(['/usr/bin/python3', '-I', str(Path(__file__).resolve())],
+                          cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True) as process:
+        try:
+            deadline = time.monotonic() + 35
             while time.monotonic() < deadline:
                 ready()
-                rows = request('torrents/info').json()
-                if rows:
-                    observed = True
-                    row = rows[0]
-                    if row['num_seeds'] > 0:
-                        return {'status': 'seeder', 'seeds': row['num_seeds']}
-                    if row['size'] > 0 or row['num_leechs'] > 0:
-                        return {'status': 'peer'}
-                    if row['state'] in ('error', 'missingFiles'):
-                        raise ValueError('Testklienten kunne ikke åbne torrenten.')
-                time.sleep(.5)
-            if not observed:
-                raise ValueError('Testklienten kunne ikke tilføje magnetlinket.')
-            return {'status': 'timeout'}
-    except requests.RequestException:
-        raise ValueError('Forbindelsen til testklienten blev afbrudt.') from None
-    finally:
-        process.terminate()
-        try:
-            process.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+                try:
+                    output, _ = process.communicate(magnet, timeout=.5)
+                    if process.returncode == 0:
+                        ready()
+                        return json.loads(output)
+                    break
+                except subprocess.TimeoutExpired:
+                    magnet = None
+        finally:
+            if process.poll() is None:
+                process.kill()
+    raise ValueError('Kunne ikke måle tilgængeligheden. Prøv igen.')
+
+
+def coverage(counts):
+    # Count distinct pieces, never add up peer percentages or different samples.
+    if not counts:
+        return {'status': 'peer'}
+    available = sum(count > 0 for count in counts)
+    if available == len(counts):
+        return {'status': 'complete'}
+    return {'status': 'partial', 'percent': 100 * available // len(counts)}
+
+
+def scan(magnet):
+    import libtorrent as lt
+
+    session = lt.session({'listen_interfaces': 'tun0:0', 'outgoing_interfaces': 'tun0',
+                          'enable_lsd': False, 'enable_upnp': False, 'enable_natpmp': False,
+                          'connections_limit': 60, 'close_redundant_connections': False,
+                          'ssrf_mitigation': True})
+    params = lt.parse_magnet_uri(magnet)
+    params.save_path = str(Path.cwd())
+    # Upload mode allows metadata and bitfields only. Auto-management can clear it.
+    params.flags &= ~(lt.torrent_flags.auto_managed | lt.torrent_flags.paused)
+    params.flags |= lt.torrent_flags.upload_mode
+    params.url_seeds = []
+    params.http_seeds = []
+    handle = session.add_torrent(params)
+    deadline = time.monotonic() + 30
+    result = {'status': 'timeout'}
+    while time.monotonic() < deadline:
+        status = handle.status()
+        if status.has_metadata and status.num_seeds > 0:
+            return {'status': 'seeder', 'seeds': status.num_seeds}
+        if status.has_metadata and status.num_peers:
+            result = coverage(handle.piece_availability())
+            if result['status'] == 'complete':
+                return result
+        elif status.has_metadata:
+            result = {'status': 'peer'}
+        time.sleep(.5)
+    return result
+
+
+if __name__ == '__main__':
+    print(json.dumps(scan(sys.stdin.read())))

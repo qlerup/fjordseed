@@ -33,6 +33,8 @@ RUN qbittorrent-nox --version
 WORKDIR /app
 ARG CODEX_VERSION=0.162.1
 RUN apk add --no-cache nodejs npm && npm install --global @openai/codex@${CODEX_VERSION} && codex --version
+# Use Alpine's Python for the matching native libtorrent bindings only.
+RUN apk add --no-cache py3-libtorrent-rasterbar && /usr/bin/python3 -I -c 'import libtorrent'
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app.py deletion_events.py bot_upload.py event_notifier.py hub_email.py hub.py runtime.py state.py qbit_rpc.py qbit_worker.py torrent_port.py trackers.py benefits.py covers.py torrent_meta.py rss.py rss_gate.py green_credit.py download_storage.py storage.py storage_browser.py ./
