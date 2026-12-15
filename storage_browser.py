@@ -1,4 +1,4 @@
-"""Directory-only operations inside a scoped Docker helper."""
+"""Directory operations for scoped helpers and the local download mount."""
 import json
 import stat
 import os
@@ -122,7 +122,11 @@ def writable():
     return {'writable':True}
 
 
-def seeder(root=Path('/folder')):
+def seeder_signature(info):
+    return (info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode, info.st_ctime_ns)
+
+
+def seeder(root=Path('/downloads')):
     """Create only the app-owned seeding destination in the scoped download root."""
     import tempfile
     folder = root / 'Seeder'
@@ -131,10 +135,15 @@ def seeder(root=Path('/folder')):
     folder.mkdir(mode=0o775, exist_ok=True)
     if not folder.is_dir():
         raise ValueError('Seeder skal være en mappe.')
-    with tempfile.TemporaryFile(dir=folder) as probe_file:
-        probe_file.write(b'fjordseed')
-        probe_file.flush()
-    return {'created': True, 'directory': 'Seeder'}
+    # Pin the directory for both the probe and its identity, even if renamed.
+    fd = os.open(folder, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with tempfile.TemporaryFile(dir=f'/proc/self/fd/{fd}') as probe_file:
+            probe_file.write(b'fjordseed')
+            probe_file.flush()
+        return {'created': True, 'directory': 'Seeder', 'signature': seeder_signature(os.fstat(fd))}
+    finally:
+        os.close(fd)
 
 
 def usage(directory):

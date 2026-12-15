@@ -1,12 +1,15 @@
 """Host-folder selection for future torrents; previous mounts remain available."""
 import json
 from pathlib import Path, PurePosixPath
+import stat
 import time
 import uuid
 
 from docker.types import Mount
 from state import atomic
-from storage_browser import ROOTS
+from storage_browser import ROOTS, seeder_signature
+
+SEEDER_DIR = Path('/downloads/Seeder')
 
 
 def buffer_enabled(streaming):
@@ -32,7 +35,7 @@ class Storage:
     def helper(self, action, value='', source='/'):
         r = self.runtime
         script = Path(__file__).with_name('storage_browser.py').read_text(encoding='utf-8')
-        writable = action in ('writable', 'seeder', 'create')
+        writable = action in ('writable', 'create')
         scoped = writable or action == 'usage'
         mounts=([Mount('/folder/'+str(i),path,type='bind',read_only=True) for i,path in enumerate(source)]
                 if action=='temporary_usage' else
@@ -52,13 +55,41 @@ class Storage:
             worker.remove(force=True)
 
     def ensure_seeder(self):
-        """FjordSeed owns this directory, independently of VPN/GPU availability."""
+        """Check the existing /downloads bind without starting a Docker container."""
+        r = self.runtime
         now = time.monotonic()
-        last = getattr(self.runtime, '_seeder_checked_at', 0)
-        if isinstance(last, (int, float)) and last > 0 and 0 <= now - last < 60:
+        last = getattr(r, '_seeder_checked_at', None)
+        if isinstance(last, (int, float)) and 0 <= now - last < 60:
             return
-        self.helper('seeder', source=str(self.runtime.host_downloads))
-        self.runtime._seeder_checked_at = now
+
+        # A local stat is enough between write probes. Never trust a previous
+        # success after replacement, permission changes or a failed check.
+        verified = getattr(r, '_seeder_verified', None)
+        r._seeder_checked_at = None
+        r._seeder_verified = None
+        try:
+            info = SEEDER_DIR.lstat()
+        except FileNotFoundError:
+            info = None
+        except OSError as exc:
+            raise ValueError('Seeder-mappen kunne ikke kontrolleres.') from exc
+        if info is not None and not stat.S_ISDIR(info.st_mode):
+            raise ValueError('Seeder skal være en mappe uden links.')
+        signature = seeder_signature(info) if info else None
+        if signature and verified and signature == verified[0] and 0 <= now - verified[1] < 3600:
+            r._seeder_verified = verified
+            r._seeder_checked_at = now
+            return
+
+        # Run in the existing app container as the download user. The main
+        # process has root privileges and could bypass write restrictions.
+        result = r.parent.exec_run(
+            ['python', '-I', '/app/storage_browser.py', 'seeder', ''],
+            user=f'{r.uid}:{r.gid}')
+        if result.exit_code != 0:
+            raise ValueError('Seeder-mappen kunne ikke oprettes eller skrives til. Kontrollér rettighederne.')
+        r._seeder_verified = (tuple(json.loads(result.output)['signature']), now)
+        r._seeder_checked_at = now
 
     def temporary_usage(self, paths):
         root=self.runtime.state.root/'qbit'
