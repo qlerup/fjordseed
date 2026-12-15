@@ -5,6 +5,8 @@ from pathlib import PurePosixPath
 import xml.etree.ElementTree as ET
 import requests
 
+from plex_sections import matching_sections
+
 
 class LibraryRefresh:
     def __init__(self, root):
@@ -45,22 +47,19 @@ class LibraryRefresh:
                     response.raise_for_status()
                     return ET.fromstring(response.content)
                 target = str(PurePosixPath(config['plex_root'])/path)
-                if config.get('plex_link_url'):
+                sections = get('/library/sections')
+                matches = matching_sections(sections, target)
+                if not matches and config.get('plex_link_url'):
                     linked=requests.post(config['plex_link_url'],json={'relative':relative,'outputs':outputs},
                         headers={'Authorization':'Bearer '+config['plex_link_secret']},timeout=(5,20),allow_redirects=False)
                     linked.raise_for_status()
                     result=linked.json();target=result.get('path','')
                     if not result.get('ok') or not target.startswith(config['plex_view_root'].rstrip('/')+'/') or '..' in PurePosixPath(target).parts:
                         raise ValueError('Plex-linket kunne ikke bekræftes.')
+                    matches = matching_sections(sections, target)
                 ident = None
-                for section in get('/library/sections').findall('Directory'):
-                    if section.get('type') not in ('movie','show'):
-                        continue
-                    if not any(target.startswith(location.get('path','').rstrip('/')+'/') for location in section.findall('Location')):
-                        continue
-                    key = section.get('key','')
-                    if not key.isdigit():
-                        continue
+                for section in matches:
+                    key = section.get('key')
                     for offset in range(0,10000,200):
                         page = get('/library/sections/'+key+'/all',type=4 if section.get('type')=='show' else 1,
                                    **{'X-Plex-Container-Start':offset,'X-Plex-Container-Size':200})

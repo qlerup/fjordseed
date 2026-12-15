@@ -44,7 +44,7 @@ COPY conversion_workflow.py conversion_options.py conversion.py library_conversi
 COPY subtitle_text.py subtitle_pgs.py subtitle_media.py subtitle_auth.py subtitle_translation.py ./
 COPY subtitle_device_auth.py subtitle_codex_rpc.py ./
 COPY subtitle_progress.py ./
-COPY subtitle_library_refresh.py ./
+COPY subtitle_library_refresh.py plex_sections.py ./
 COPY merge_media.py merge_routes.py merge_sync.py merge_checks.py merge_progress.py merge_publish.py merge_sources.py merge_policy.py merge_library_refresh.py merge_copy_progress.py ./
 COPY storage_mount.py ./
 COPY tools/chatgpt_login.py ./tools/chatgpt_login.py

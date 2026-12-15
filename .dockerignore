@@ -83,3 +83,4 @@
 !subtitle_*.py
 !tools/
 !tools/chatgpt_login.py
+!plex_sections.py

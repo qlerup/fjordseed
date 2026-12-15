@@ -7,6 +7,8 @@ import xml.etree.ElementTree as ET
 
 import requests
 
+from plex_sections import matching_sections
+
 
 FLIX_REFRESH = r'''
 import http.client,json,os,sys
@@ -42,10 +44,19 @@ class LibraryRefresh:
         path = str(PurePosixPath(config['plex_root'])/relative)
         with requests.Session() as session:
             session.trust_env = False
-            if config.get('plex_link_url'):
+            session.headers['X-Plex-Token'] = config['plex_token']
+            base = config['plex_url'].rstrip('/')
+            def get(endpoint, **params):
+                response = session.get(base+endpoint, params=params, timeout=(5,20), allow_redirects=False)
+                response.raise_for_status()
+                return ET.fromstring(response.content)
+            sections = get('/library/sections')
+            matches = matching_sections(sections, path)
+            if not matches and config.get('plex_link_url'):
                 # The existing bridge resolves the link after its regular sync has
                 # picked up FjordFlix's new index entry. It never fabricates a path.
-                response = session.post(config['plex_link_url'], json={'relative':relative,'outputs':[]},
+                # Never send the Plex token to the separate link service.
+                response = requests.post(config['plex_link_url'], json={'relative':relative,'outputs':[]},
                     headers={'Authorization':'Bearer '+config['plex_link_secret']},
                     timeout=(5,20), allow_redirects=False)
                 if response.status_code==409: return False
@@ -55,18 +66,8 @@ class LibraryRefresh:
                 if (data.get('ok') is not True or not PurePosixPath(path).is_relative_to(view)
                         or '..' in PurePosixPath(path).parts or not PurePosixPath(path).suffix):
                     raise ValueError('Plex-linkets placering kunne ikke bekræftes.')
-            session.headers['X-Plex-Token'] = config['plex_token']
-            base = config['plex_url'].rstrip('/')
-            def get(endpoint, **params):
-                response = session.get(base+endpoint, params=params, timeout=(5,20), allow_redirects=False)
-                response.raise_for_status()
-                return ET.fromstring(response.content)
-            sections = get('/library/sections')
-            keys = []
-            for section in sections.findall('Directory'):
-                if section.get('type') not in ('movie','show') or not section.get('key','').isdigit(): continue
-                if any(path.startswith(loc.get('path','').rstrip('/')+'/') for loc in section.findall('Location')):
-                    keys.append(section.get('key'))
+                matches = matching_sections(sections, path)
+            keys = [section.get('key') for section in matches]
             if len(keys)!=1: raise ValueError('Den nye fil matcher ikke ét entydigt Plex-bibliotek.')
             # Scan the parent folder: a new filename is not an existing metadata item.
             response = session.get(base+'/library/sections/'+keys[0]+'/refresh',

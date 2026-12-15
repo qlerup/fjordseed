@@ -67,7 +67,7 @@ def test_refresh_targets_exact_plex_path(tmp_path,monkeypatch):
     import docker
     import subtitle_library_refresh as module
     (tmp_path/'subtitle-library.json').write_text(json.dumps(dict(fjordflix_root='/media',fjordflix_container='fjordflix',
-        plex_root='/srv/media',plex_url='http://plex:32400',plex_token='secret')))
+        plex_link_url='http://old-link',plex_root='/srv/media',plex_url='http://plex:32400',plex_token='secret')))
     client=Mock();client.containers.get.return_value.exec_run.return_value=SimpleNamespace(exit_code=0,output=b'["Film.da.srt"]')
     monkeypatch.setattr(docker,'from_env',lambda **_:client)
     session=Mock();session.headers={};session.__enter__=Mock(return_value=session);session.__exit__=Mock(return_value=False)

@@ -51,7 +51,8 @@ def test_no_scan_is_requested_before_media_worker_reports_publication(worker):
     assert not updates(runtime)
 
 
-def test_plex_new_file_scans_parent_folder_without_existing_rating_key(worker,monkeypatch):
+@pytest.mark.parametrize('legacy_config', [False, True])
+def test_plex_new_file_scans_parent_folder_without_existing_rating_key(worker,monkeypatch,legacy_config):
     service,runtime,job=worker
     import merge_library_refresh as module
     session=Mock();session.headers={}
@@ -60,7 +61,14 @@ def test_plex_new_file_scans_parent_folder_without_existing_rating_key(worker,mo
         SimpleNamespace(raise_for_status=lambda:None,content=b'')]
     context=Mock();context.__enter__=Mock(return_value=session);context.__exit__=Mock(return_value=False)
     monkeypatch.setattr(module.requests,'Session',lambda:context)
-    assert service.plex(json.loads(service.config.read_text()),job['relative']) is True
+    config = json.loads(service.config.read_text())
+    if legacy_config:
+        config.update(plex_link_url='http://old-link', plex_link_secret='test')
+    post = Mock(side_effect=AssertionError('Direct media must not use the link service'))
+    monkeypatch.setattr(module.requests, 'post', post)
+    assert service.plex(config,job['relative']) is True
+    post.assert_not_called()
+    session.post.assert_not_called()
     call=session.get.call_args
     assert call.args[0]=='http://plex:32400/library/sections/4/refresh'
     assert call.kwargs['params']=={'path':'/media/Film'}
@@ -107,3 +115,27 @@ def test_conversion_refresh_uses_workflow_rpc(worker):
     assert runtime.rpc.call_args_list[0].args[0] == 'library-workflow-refresh-pending'
     assert runtime.rpc.call_args.args[0] == 'library-workflow-refresh-update'
     assert runtime.rpc.call_args.args[1]['refresh'] == {'fjordflix':True, 'plex':True}
+
+
+@pytest.mark.parametrize('pending', [True, False])
+def test_legacy_link_only_when_no_direct_library(worker, monkeypatch, pending):
+    import merge_library_refresh as module
+    service, _, job = worker
+    config = json.loads(service.config.read_text())
+    config.update(plex_link_url='http://link', plex_link_secret='test', plex_view_root='/view')
+    session = Mock(headers={})
+    session.__enter__ = Mock(return_value=session)
+    session.__exit__ = Mock(return_value=False)
+    session.get.return_value.content = (
+        b'<MediaContainer><Directory key="2" type="movie"><Location path="/media/Fil"/>'
+        b'<Location path="/view/Movie"/></Directory></MediaContainer>')
+    monkeypatch.setattr(module.requests, 'Session', lambda: session)
+    post = Mock()
+    post.return_value.status_code = 409 if pending else 200
+    post.return_value.json.return_value = {'ok': True, 'path': '/view/Movie/Test.mkv'}
+    monkeypatch.setattr(module.requests, 'post', post)
+    assert service.plex(config, job['relative']) is (not pending)
+    assert post.call_args.kwargs['headers'] == {'Authorization': 'Bearer test'}
+    assert session.get.call_count == (1 if pending else 2)
+    if not pending:
+        assert session.get.call_args.kwargs['params'] == {'path': '/view/Movie'}
