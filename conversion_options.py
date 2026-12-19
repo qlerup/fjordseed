@@ -1,7 +1,7 @@
 """Validated per-film settings and stream-preserving audio remuxing."""
 from copy import deepcopy
 
-from conversion_media import video, dovi, validate
+from conversion_media import video, dovi, validate, target_kbps
 
 MODES = ('full', 'video', 'audio')
 
@@ -25,7 +25,9 @@ def normalize(value, media):
     video(media)
     mode = value['mode']
     bitrate = value.get('bitrate', 30)
-    if type(bitrate) is not int or bitrate not in (20, 30, 40):
+    if bitrate == 'original' and mode in ('full', 'video'):
+        target_kbps(media, bitrate)
+    elif type(bitrate) is not int or bitrate not in (20, 30, 40):
         raise ValueError('Vælg 20, 30 eller 40 Mbps.')
     dv = value.get('dolby_vision_mode', 'separate')
     if dv not in ('separate', 'preserve'):
@@ -152,4 +154,4 @@ def estimate(media, size, options):
         audio += len(missing_codecs(s, options)) * (640000 if s.get('channels', 2) > 2 else 192000)
     if options['mode'] == 'audio':
         return round(max(0, size - sum(bps(s) for s in original_audio)*duration/8 + audio*duration/8))
-    return round((options['bitrate']*1000000 + audio)*duration/8*1.01)
+    return round((target_kbps(media, options['bitrate'])*1000 + audio)*duration/8*1.01)

@@ -14,12 +14,20 @@
  const supportedAudio=s=>Number.isInteger(s.channels)&&s.channels>=1&&s.channels<=6&&['mono','stereo','2.1','3.0','3.0(back)','quad','quad(side)','4.0','3.1','4.1','5.0','5.0(side)','5.1','5.1(side)'].includes(s.channel_layout||({1:'mono',2:'stereo'})[s.channels]);
  const audioSummary=o=>o.audio_conversions?o.audio.length+' originalspor · '+Object.values(o.audio_conversions).reduce((n,c)=>n+c.length,0)+' konverterede spor':targetCodecs(o).map(c=>codecNames[c]).join(' + ')||'Kun valgte originalspor';
  function defaults(file){return {mode,bitrate:30,dolby_vision_mode:mode==='audio'?'preserve':'separate',audio_codec:'copy',audio_conversions:{},audio:streams(file,'audio').map(s=>s.index),subtitle:streams(file,'subtitle').map(s=>s.index),delete_original:false};}
+ const originalRate=file=>cache.get(file.id)?.original_kbps;
+ function bitrateLabel(file,rate){
+  if(rate!=='original')return rate+' Mbps';
+  const kbps=originalRate(file);
+  return kbps?'Original bitrate · '+(kbps/1000).toLocaleString('da-DK')+' Mbps':'Original bitrate · ukendt';
+ }
  function estimate(file,options){
   const media=cache.get(file.id)?.media||file.media,duration=Number(media?.format?.duration);if(!duration)return null;
   const audio=media.streams.filter(s=>s.codec_type==='audio'),bps=s=>Number(s.bit_rate||s.tags?.BPS||s.tags?.['BPS-eng']);
   if(audio.some(s=>!bps(s)))return null;
   let rate=audio.reduce((sum,s)=>sum+(options.audio.includes(s.index)?bps(s):0)+missingCodecs(s,options).length*(s.channels>2?640000:192000),0);
-  return options.mode==='audio'?Math.max(0,file.size-audio.reduce((sum,s)=>sum+bps(s),0)*duration/8+rate*duration/8):(options.bitrate*1e6+rate)*duration/8*1.01;
+  const kbps=options.bitrate==='original'?originalRate(file):options.bitrate*1000;
+  if(options.mode!=='audio'&&!kbps)return null;
+  return options.mode==='audio'?Math.max(0,file.size-audio.reduce((sum,s)=>sum+bps(s),0)*duration/8+rate*duration/8):(kbps*1000+rate)*duration/8*1.01;
  }
  function estimateCard(file,options,label){
   const bytes=estimate(file,options),card=node('div',null,'cw-estimate');
@@ -178,7 +186,7 @@
   finally{loading=false;}
  }
  function fieldset(title){const f=node('fieldset');f.append(node('legend',title));return f;}
- function select(label,values,value,change){const l=node('label',label),s=node('select');for(const [id,text] of values){const o=node('option',text);o.value=id;s.append(o);}s.value=value;s.onchange=()=>change(s.value);l.append(s);return l;}
+ function select(label,values,value,change){const l=node('label',label),s=node('select');for(const [id,text,disabled=false] of values){const o=node('option',text);o.disabled=disabled;o.value=id;s.append(o);}s.value=value;s.onchange=()=>change(s.value);l.append(s);return l;}
  function trackChoices(file,kind,options,container,update){for(const s of streams(file,kind)){const l=node('label',null,'check-label'),c=node('input');c.type='checkbox';c.checked=options[kind].includes(s.index);c.onchange=()=>{options[kind]=streams(file,kind).filter(t=>t.index===s.index?c.checked:options[kind].includes(t.index)).map(t=>t.index);update();};l.append(c,node('span',streamLabel(s)));container.append(l);}}
  const actions=[['keep','Behold original · seed indtil du stopper'],['stop_keep','Behold original · stop efter konvertering'],['delete','Slet original ved målratio eller 50 timers seedtid'],['automatic','Optimér upload · slet original bagefter'],['delete_ratio','Slet original kun ved målratio'],['delete_time','Seed i X minutter · slet original bagefter']];
  function showStep(){
@@ -186,15 +194,15 @@
   if(step===review.length){
    $('cw-step').textContent='KLAR TIL START';$('cw-dialog-title').textContent='Gennemse din konverteringskø';$('cw-next').textContent='Start kø · '+review.length+' film';$('cw-next').disabled=!review.length;
    fields.append(queueTimeCard());
-   review.forEach((r,i)=>{const div=node('div',null,'cw-review-item');div.append(node('strong',r.file.title),node('p',labels[mode]+(mode==='audio'?'':' · '+r.options.bitrate+' Mbps')+(mode==='video'?'':' · '+audioSummary(r.options))),estimateCard(r.file,r.options,'Original: '+size(r.file.size)),timeCard(r.file,r.options),node('p',r.file.source==='manual'?(r.file.torrent_status==='ambiguous'?'Originalen bevares p\u00e5 sin plads':r.options.delete_original?'Originalen slettes efter kontrol':'Originalen gemmes i Originals'):actions.find(a=>a[0]===r.policy.ratio_action)[1],'muted small'),button('Ret indstillinger',()=>{step=i;showStep();},'quiet'));fields.append(div);});
+   review.forEach((r,i)=>{const div=node('div',null,'cw-review-item');div.append(node('strong',r.file.title),node('p',labels[mode]+(mode==='audio'?'':' · '+bitrateLabel(r.file,r.options.bitrate))+(mode==='video'?'':' · '+audioSummary(r.options))),estimateCard(r.file,r.options,'Original: '+size(r.file.size)),timeCard(r.file,r.options),node('p',r.file.source==='manual'?(r.file.torrent_status==='ambiguous'?'Originalen bevares p\u00e5 sin plads':r.options.delete_original?'Originalen slettes efter kontrol':'Originalen gemmes i Originals'):actions.find(a=>a[0]===r.policy.ratio_action)[1],'muted small'),button('Ret indstillinger',()=>{step=i;showStep();},'quiet'));fields.append(div);});
    fields.append(node('p','Filmene behandles én ad gangen på serveren. Film uden torrent får en separat resultatfil. Originalen gemmes i Originals eller slettes efter dit valg. Torrentoriginaler flyttes efter kontrol gennem qBittorrent til Seeder med optjent ratio og seedtid bevaret.','muted small'));return;
   }
   const current=review[step],file=current.file,o=current.options,p=current.policy;
   $('cw-step').textContent=labels[mode]+' · FILM '+(step+1)+' AF '+review.length;$('cw-dialog-title').textContent=file.title;$('cw-next').textContent=step===review.length-1?'Gennemse kø →':'Næste film →';$('cw-next').disabled=false;
   const live=node('div',null,'cw-live');live.setAttribute('aria-live','polite');
-  function update(){live.replaceChildren(estimateCard(file,o,(mode==='audio'?'Lydvalg':o.bitrate+' Mbps')+' · Original: '+size(file.size)),timeCard(file,o),node('small',file.source==='manual'?(file.torrent_status==='ambiguous'?'Originalen bevares p\u00e5 sin plads.':o.delete_original?'Originalen slettes efter kontrol og lagring af resultatfilen.':'Originalen flyttes til Originals efter kontrol. Begge filer optager plads, indtil du selv rydder op.'):'Originalen bevares i Seeder. Estimatet er ikke en garanti og omfatter ikke originalens ekstra plads.'));}
+  function update(){live.replaceChildren(estimateCard(file,o,(mode==='audio'?'Lydvalg':bitrateLabel(file,o.bitrate))+' · Original: '+size(file.size)),timeCard(file,o),node('small',file.source==='manual'?(file.torrent_status==='ambiguous'?'Originalen bevares p\u00e5 sin plads.':o.delete_original?'Originalen slettes efter kontrol og lagring af resultatfilen.':'Originalen flyttes til Originals efter kontrol. Begge filer optager plads, indtil du selv rydder op.'):'Originalen bevares i Seeder. Estimatet er ikke en garanti og omfatter ikke originalens ekstra plads.'));}
   if(mode!=='audio'){
-   const video=fieldset('Video'),grid=node('div',null,'cw-field-grid');grid.append(select('Videobitrate',[[20,'20 Mbps'],[30,'30 Mbps'],[40,'40 Mbps']],o.bitrate,v=>{o.bitrate=Number(v);update();}),select('Dolby Vision', [['separate','Fjern fra filmen · gem separat (HDR10)'],['preserve','Behold · profil 8.1']],o.dolby_vision_mode,v=>{o.dolby_vision_mode=v;update();}));video.append(grid,node('p','Profil 7 og 8.1 kan behandles. Profil 7 bliver 8.1; det ekstra billedlag følger kun med originalen. Filer uden Dolby Vision påvirkes ikke.','muted small'));fields.append(video);
+   const video=fieldset('Video'),grid=node('div',null,'cw-field-grid');grid.append(select('Videobitrate',[[20,'20 Mbps'],[30,'30 Mbps'],[40,'40 Mbps'],['original',bitrateLabel(file,'original'),!originalRate(file)]],o.bitrate,v=>{o.bitrate=v==='original'?v:Number(v);update();}),select('Dolby Vision', [['separate','Fjern fra filmen · gem separat (HDR10)'],['preserve','Behold · profil 8.1']],o.dolby_vision_mode,v=>{o.dolby_vision_mode=v;update();}));video.append(grid,node('p',originalRate(file)?'Med original bitrate genkodes videoen til HEVC med samme gennemsnitlige bitrate som mål. Filstørrelsen kan ændre sig.':'Videosporets bitrate mangler. Vælg en fast bitrate.','muted small'),node('p','Profil 7 og 8.1 kan behandles. Profil 7 bliver 8.1; det ekstra billedlag følger kun med originalen. Filer uden Dolby Vision påvirkes ikke.','muted small'));fields.append(video);
   }
   if(mode!=='video'){
    const audio=fieldset('Behold lyd');

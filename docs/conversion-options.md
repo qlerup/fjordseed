@@ -5,6 +5,11 @@ endpoints retain device-token ownership and job leases.
 
 ## Library review workflow
 
+For video and full conversions, "original" targets the original video stream's
+average bitrate in HEVC VBR, rounded to kbps. The media endpoint reports
+`original_kbps` or null. Missing stream rates disable this option. The worker
+reads the source again and never substitutes the combined audio/video rate.
+
 The conversion landing page has two cards per row: full conversion, video only,
 audio only, and an inactive subtitle-translation placeholder. Existing download,
 RSS, PC and Dolby archive settings are in the expandable settings section.
@@ -20,7 +25,7 @@ RSS, PC and Dolby archive settings are in the expandable settings section.
 - `POST /api/conversion/workflow/cancel` takes a queued job `id`.
 - `POST /api/conversion/workflow/retry` takes a failed job `id`.
 
-`options` contains `mode: full | video | audio`, `bitrate: 20 | 30 | 40`,
+`options` contains `mode: full | video | audio`, `bitrate: 20 | 30 | 40 | "original"`,
 `dolby_vision_mode: separate | preserve`, `audio_codec: copy | ac3 | eac3`,
 `audio: [stream indices]`, and `subtitle: [stream indices]`. These are **global
 ffprobe stream indices**, unlike the PC ordinal API below. Video-only always

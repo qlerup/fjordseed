@@ -8,6 +8,7 @@ import uuid
 
 import download_storage as storage
 import library_conversion as library
+from conversion_media import original_video_kbps
 from conversion_options import MODES, normalize
 from state import atomic
 
@@ -68,7 +69,11 @@ def details(api, ident):
     try: media = media_info(found)
     except (subprocess.SubprocessError, OSError, ValueError):
         raise ValueError('Medieoplysninger kunne ikke læses. Prøv igen; filmen er ikke ændret.') from None
-    return {'media': media, 'fingerprint': browser_fingerprint(library.fingerprint(found))}
+    try:
+        rate = original_video_kbps(media)
+    except ValueError:  # Multiple video tracks cannot use the single-track target.
+        rate = None
+    return {'original_kbps': rate, 'media': media, 'fingerprint': browser_fingerprint(library.fingerprint(found))}
 
 
 def skipped_modes(state, ident, stamp):

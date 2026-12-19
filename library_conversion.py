@@ -211,7 +211,9 @@ def queue(api, ident, bitrate, shared=None, dolby_vision_mode=None, conversion_m
     if dolby_vision_mode is None:
         dolby_vision_mode=storage.read(storage.SETTINGS,{}).get('conversion_dolby_vision','separate')
     dolby_vision_mode=dolby_mode(dolby_vision_mode)
-    if type(bitrate) is not int or bitrate not in (20, 30, 40):
+    original = (bitrate == 'original' and not shared and isinstance(options, dict)
+                and options.get('bitrate') == bitrate and options.get('mode') in ('video', 'full'))
+    if not original and (type(bitrate) is not int or bitrate not in (20, 30, 40)):
         raise ValueError('Vælg 20, 30 eller 40 Mbps.')
     with storage.transaction() as entries:
         item = next((i for i in inventory(api)['items'] if i['id'] == ident), None)

@@ -65,7 +65,12 @@ def run_job(work):
         from conversion_media import dolby_mode, conversion_mode
         conversion_mode(request.get('conversion_mode','video'))
         dolby_mode(request.get('dolby_vision_mode','separate'))
-        if request.get('version')!=1 or type(request.get('bitrate')) is not int or request['bitrate'] not in (10,15,20,25,30,40):
+        rate = request.get('bitrate')
+        review = request.get('options')
+        fixed = type(rate) is int and rate in (10,15,20,25,30,40)
+        source_rate = (rate == 'original' and isinstance(review, dict)
+                       and review.get('mode') in ('video','full') and review.get('bitrate') == rate)
+        if request.get('version') != 1 or not (fixed or source_rate):
             raise ValueError('Ugyldige konverteringsindstillinger.')
         files=request.get('files')
         if not isinstance(files,list) or not 1<=len(files)<=10000:raise ValueError('Ugyldig filliste.')
@@ -102,6 +107,8 @@ def run_job(work):
                 if request.get('options'):
                     from conversion_options import normalize, reference as selected_reference, validate_audio_only, remux_command
                     options = normalize(request['options'], original)
+                    if options['bitrate'] != rate:
+                        raise ValueError('Videobitraten stemmer ikke med filmvalget.')
                     reference = selected_reference(original, options)
                 if target.exists() and options:
                     if options['mode'] == 'audio': validate_audio_only(reference, probe(target))

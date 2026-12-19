@@ -81,3 +81,9 @@ assert.deepEqual(ids(),['1','2','3']);
 fields['cw-show-completed'].checked=true;
 assert.deepEqual(ids(),['1','2','3','4']);
 console.log('PASS: conversion search handles separators, nested folders and status filters');
+
+vm.runInContext("cache.set('film',{original_kbps:24635});globalThis.originalLabel=bitrateLabel;globalThis.bytes=estimate;",context);
+assert.equal(context.originalLabel(file,'original'),'Original bitrate · 24,635 Mbps');
+assert.equal(context.bytes(file,{...options,bitrate:'original'}),(24635000+192000)*7200/8*1.01);
+assert.equal(context.bytes({...file,id:'missing'},{...options,bitrate:'original'}),null);
+console.log('PASS: original video target and missing rate');

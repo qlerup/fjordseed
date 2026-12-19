@@ -35,6 +35,40 @@ def video(data):
         raise ValueError('Filen skal have ét almindeligt videospor; originalen beholdes.')
     return streams[0]
 
+def original_video_kbps(data):
+    """Use only the video stream, never the container rate including audio."""
+    stream = video(data)
+    tags = stream.get('tags', {})
+    for value in (stream.get('bit_rate'), tags.get('BPS'), tags.get('BPS-eng')):
+        try:
+            bps = int(value)
+        except (ValueError, TypeError, OverflowError):
+            continue
+        if 1000 <= bps <= 1_000_000_000:
+            return (bps + 500) // 1000
+    try:
+        count = int(tags.get('NUMBER_OF_BYTES') or tags.get('NUMBER_OF_BYTES-eng'))
+        duration = tags.get('DURATION') or tags.get('DURATION-eng')
+        h, m, s = duration.split(':')
+        seconds = int(h)*3600 + int(m)*60 + float(s)
+        if count > 0 and seconds > 0:
+            kbps = round(count * 8 / seconds / 1000)
+            if 1 <= kbps <= 1_000_000:
+                return kbps
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        pass
+    return None
+
+
+def target_kbps(data, bitrate):
+    if bitrate != 'original':
+        return bitrate * 1000
+    rate = original_video_kbps(data)
+    if not rate:
+        raise ValueError('Original videobitrate mangler. Vælg en fast bitrate.')
+    return rate
+
+
 def dovi(data):
     return next((s for s in video(data).get('side_data_list',[]) if s.get('side_data_type')=='DOVI configuration record'),{})
 
@@ -164,9 +198,11 @@ def command(source,target,bitrate,data,reader="avsw",conversion_mode='video',sel
     depth='10' if '10' in v.get('pix_fmt','') or dv or v.get('color_transfer') in ('smpte2084','arib-std-b67') else '8'
     if v.get('pix_fmt') not in ('yuv420p','yuv420p10le'):
         raise ValueError('Videoens farveformat understøttes ikke; originalen beholdes.')
+    kbps = target_kbps(data, bitrate)
+    peak = kbps * 3 // 2
     args=['nvencc','--'+reader,'-i',str(source),'-o',str(target),'-c','hevc',
           '--profile','main10' if depth=='10' else 'main','--output-depth',depth,'--preset','quality',
-          '--vbr',str(bitrate*1000),'--max-bitrate',str(bitrate*1500),'--vbv-bufsize',str(bitrate*1500),
+          '--vbr',str(kbps),'--max-bitrate',str(peak),'--vbv-bufsize',str(peak),
           '--colormatrix','auto','--transfer','auto','--colorprim','auto','--chromaloc','auto',
           '--audio-copy','--audio-metadata','copy','--audio-disposition','copy',
           '--sub-copy','--sub-metadata','copy','--sub-disposition','copy','--attachment-copy','--metadata','copy',

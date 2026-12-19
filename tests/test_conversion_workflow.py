@@ -666,3 +666,43 @@ def test_conversion_refresh_checks_published_file(film, prepared, legacy):
     target.unlink()
     assert workflow.refresh_pending()['jobs'] == []
     assert workflow.read()['jobs'][0]['state'] == 'error'
+
+
+@pytest.mark.parametrize('mode', ['video', 'full'])
+def test_original_video_rate_in_review_and_encoder(media, film, prepared, mode, monkeypatch):
+    import converter_worker as worker
+    media['format']['bit_rate'] = '30000000'
+    media['streams'][0].update(tags={'BPS-eng':'24634915'}, pix_fmt='yuv420p', avg_frame_rate='24/1')
+    prepared['options'] = {'mode':mode, 'bitrate':'original'}
+    assert workflow.details(film[-1],prepared['id'])['original_kbps'] == 24635
+    workflow.enqueue(film[-1],{'items':[prepared]})
+    workflow.tick(film[-1],film[3])
+    job = next(iter(storage.read(library.ledger(),{}).values()))
+    request = storage.read(Path(job['stage'])/DIRECTORY/'request.json', {})
+    assert request['bitrate'] == request['options']['bitrate'] == 'original'
+    assert options.estimate(media,0,request['options']) == round((24635000+4192000)*100/8*1.01)
+    captured = []
+    def capture(args, **kwargs):
+        captured.append(args)
+        raise OSError('Stopped before GPU encoding')
+    monkeypatch.setattr(worker, 'probe', lambda source: media)
+    monkeypatch.setattr(worker, 'select_decoder', lambda *args: 'avsw')
+    monkeypatch.setattr(worker.subprocess, 'Popen', capture)
+    worker.run_job(Path(job['stage'])/DIRECTORY)
+    args, = captured
+    assert args[args.index('--vbr')+1] == '24635'
+    assert args[args.index('--max-bitrate')+1] == '36952'
+
+
+def test_original_video_rate_never_includes_audio(media):
+    from conversion_media import original_video_kbps
+    media['format']['bit_rate'] = '30000000'
+    with pytest.raises(ValueError,match='Original videobitrate'):
+        options.normalize({'mode':'video','bitrate':'original'},media)
+    stream=media['streams'][0]
+    stream.update(tags={'NUMBER_OF_BYTES':'12500000','DURATION':'00:00:10.000'})
+    assert original_video_kbps(media)==10000
+    stream['bit_rate']='8500000'
+    assert original_video_kbps(media)==8500
+    with pytest.raises(ValueError):
+        options.normalize({'mode':'audio','bitrate':'original'},media)
