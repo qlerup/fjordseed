@@ -62,3 +62,22 @@ vm.runInContext('review.push({file:{...timeFile,size:NaN},options:timeOptions});
 assert.match(content(context.queueTiming()),/Samlet tid ukendt/);
 assert.match(content(context.queueTiming()),/2 af 3 film/);
 console.log('PASS: timing accounts for I/O, each audio output and video; sums sequential jobs and reports missing metadata');
+
+const fields={'cw-search':{value:'  Angry  birds '},'cw-show-skipped':{checked:false},'cw-show-completed':{checked:false}};
+context.document.getElementById=id=>fields[id];
+context.movies=[
+ {id:'1',title:'Angry.Birds.Movie',name:'film.mkv'},
+ {id:'2',title:'Film',name:'Series/Angry_Birds/episode.mkv'},
+ {id:'3',title:'Angry-Birds',name:'film.mkv',skipped_modes:['video']},
+ {id:'4',title:'Angry Birds',name:'film.mkv',completed_modes:['video']},
+ {id:'5',title:'Birds',name:'other.mkv'}
+];
+vm.runInContext(source.slice(source.indexOf(' function visible()'),source.indexOf(' let selectionExit'))+'\nitems=movies;',context);
+const ids=()=>Array.from(context.visible(),f=>f.id).sort();
+assert.deepEqual(ids(),['1','2']);
+fields['cw-search'].value='ANGRY.BIRDS';
+fields['cw-show-skipped'].checked=true;
+assert.deepEqual(ids(),['1','2','3']);
+fields['cw-show-completed'].checked=true;
+assert.deepEqual(ids(),['1','2','3','4']);
+console.log('PASS: conversion search handles separators, nested folders and status filters');
